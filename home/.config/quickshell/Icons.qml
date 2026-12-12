@@ -56,7 +56,6 @@ Singleton {
     readonly property string spinner: "\uf110"
     readonly property string speaker: "\uf028"
     readonly property string headphones: "\uf025"
-    readonly property string mouse: "󰍽"   // nf-md-mouse (U+F037D); the old \uf8cc is gone from Nerd Fonts v3
     readonly property string gamepad: "\uf11b"
     readonly property string spark: "\uf0e7"
     readonly property string asterisk: "\uf069"
