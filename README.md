@@ -1,5 +1,7 @@
 # Arch rice, versión KDE
 
+Web: https://rice.nxssie.dev
+
 Port a **KDE Plasma (Wayland, CachyOS)** del escritorio de
 [GodGMN/arch-rice-dotfiles](https://github.com/GodGMN/arch-rice-dotfiles):
 el mismo shell en Quickshell (barra, dock, launcher, paneles, notificaciones,
@@ -74,3 +76,22 @@ copias), así que se edita aquí y el escritorio lo recoge al momento.
 - Traer cambios del original: `git fetch upstream && git merge upstream/main`
   (el remoto `upstream` apunta a GodGMN). Lo de Hyprland se descarta en el
   merge; lo de Quickshell se revisa a mano.
+
+## Créditos
+
+Todo el diseño y casi todo el código de este escritorio son de
+**[GodGMN](https://github.com/GodGMN)**: el shell de Quickshell, el cambiador
+de temas, los temas, el tema de SDDM y la guía en
+https://arch.perrocarril.com salen de
+[arch-rice-dotfiles](https://github.com/GodGMN/arch-rice-dotfiles). Este repo
+solo lo adapta a KDE Plasma y añade algunas piezas (dock, baterías de
+periféricos, panel de atajos). Si te gusta, dale la estrella al original.
+
+Fuentes: Hanken Grotesk e IBM Plex Mono, bajo la SIL Open Font License
+(`home/.local/share/fonts/hyperion/OFL.txt`). Licencia del repo: MIT, con el
+aviso de copyright del original intacto (`LICENSE`).
+
+## Web
+
+`site/` es una web estática (Vite, sin framework) servida como static assets
+de Cloudflare Workers: `cd site && bun install && bun run deploy`.
