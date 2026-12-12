@@ -1,0 +1,66 @@
+#!/usr/bin/python3
+"""Print Plasma's favourite apps (Kickoff/Kicker) as a JSON list of desktop ids.
+
+The dock seeds its pinned apps from this when the owner has no
+dock-pinned.json yet. Membership comes from the KActivities database
+(ResourceLink rows of org.kde.plasma.favorites.applications); the order from
+the Kickoff/Kicker "ordering" line in kactivitymanagerd-statsrc that lists
+most of them. "preferred://browser" becomes the default browser. Ids whose
+desktop file is not installed are dropped. Prints [] when there is nothing.
+"""
+import configparser
+import json
+import os
+import sqlite3
+import subprocess
+
+HOME = os.path.expanduser("~")
+DB = f"{HOME}/.local/share/kactivitymanagerd/resources/database"
+STATS = f"{HOME}/.config/kactivitymanagerd-statsrc"
+DATA_DIRS = [f"{HOME}/.local/share"] + os.environ.get(
+    "XDG_DATA_DIRS", "/usr/local/share:/usr/share").split(":")
+
+
+def normalise(resource):
+    if resource == "preferred://browser":
+        try:
+            resource = subprocess.run(["xdg-settings", "get", "default-web-browser"],
+                                      capture_output=True, text=True, timeout=3).stdout.strip()
+        except (OSError, subprocess.SubprocessError):
+            return ""
+    resource = resource.removeprefix("applications:")
+    return resource.removesuffix(".desktop") if "://" not in resource else ""
+
+
+def installed(desktop_id):
+    return any(os.path.exists(f"{d}/applications/{desktop_id}.desktop") for d in DATA_DIRS)
+
+
+def favourites():
+    try:
+        db = sqlite3.connect(f"file:{DB}?mode=ro", uri=True)
+        rows = db.execute("SELECT targettedResource FROM ResourceLink "
+                          "WHERE initiatingAgent = 'org.kde.plasma.favorites.applications'").fetchall()
+    except sqlite3.Error:
+        return []
+    members = []
+    for (resource,) in rows:
+        key = normalise(resource)
+        if key and key not in members:
+            members.append(key)
+
+    best = []
+    stats = configparser.ConfigParser(interpolation=None, strict=False)
+    stats.read(STATS)
+    for section in stats.sections():
+        if not section.startswith("Favorites-"):
+            continue
+        order = [normalise(r) for r in stats[section].get("ordering", "").split(",")]
+        order = [k for k in order if k in members]
+        if len(order) > len(best):
+            best = order
+    ordered = best + [k for k in members if k not in best]
+    return [k for k in dict.fromkeys(ordered) if installed(k)]
+
+
+print(json.dumps(favourites()))

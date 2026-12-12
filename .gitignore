@@ -1,5 +1,6 @@
 # Runtime state inside linked dirs (see install.sh STATE)
 home/.config/quickshell/launcher-history.json
+home/.config/quickshell/dock-pinned.json
 *.qsb
 home/.config/theme-switcher/current/
 home/.config/theme-switcher/sddm/live/

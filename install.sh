@@ -19,7 +19,7 @@ DRY=1
 
 DIRS=(.config/quickshell .config/theme-switcher .local/share/kwin/scripts/rice-windows)
 # Untracked runtime state that lives inside the linked dirs (.gitignore).
-STATE=(.config/quickshell/launcher-history.json .config/quickshell/shaders/blob.frag.qsb
+STATE=(.config/quickshell/launcher-history.json .config/quickshell/dock-pinned.json .config/quickshell/shaders/blob.frag.qsb
        .config/theme-switcher/current .config/theme-switcher/sddm/live)
 
 same() {

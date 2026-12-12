@@ -248,12 +248,50 @@ Singleton {
         }
     }
 
+    // The owner's pins are local state (gitignored). Until the first pin or
+    // reorder writes dock-pinned.json, the dock starts from Plasma's own
+    // favourites (rice-plasma-favorites), else from the repo's default: the
+    // terminal and the file manager.
     FileView {
         id: pinnedFile
         path: root.pinnedPath
+        printErrors: false
         onLoaded: {
             try { root.pinned = JSON.parse(text()); } catch (e) { root.pinned = []; }
         }
+        onLoadFailed: {
+            plasmaFavourites.running = true;
+            seedFallback.start();
+        }
+    }
+    Process {
+        id: plasmaFavourites
+        command: [Quickshell.env("HOME") + "/.local/bin/rice-plasma-favorites"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                let list = [];
+                try { list = JSON.parse(text); } catch (e) {}
+                if (Array.isArray(list) && list.length > 0) root.pinned = list;
+                else root.useDefaultPins();
+            }
+        }
+    }
+    // The helper may be missing or fail to start, and then reports nothing.
+    Timer {
+        id: seedFallback
+        interval: 3000
+        onTriggered: if (root.pinned.length === 0) root.useDefaultPins()
+    }
+    FileView {
+        id: defaultPinned
+        path: Quickshell.shellPath("dock-pinned.default.json")
+    }
+    // A hot reload keeps a FileView's previous result for the same id; read
+    // the disk again so a pins file created or removed meanwhile counts.
+    Component.onCompleted: pinnedFile.reload()
+
+    function useDefaultPins() {
+        try { root.pinned = JSON.parse(defaultPinned.text()); } catch (e) { root.pinned = []; }
     }
 
     Process {
