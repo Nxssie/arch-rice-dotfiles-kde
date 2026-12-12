@@ -145,7 +145,7 @@ def qt_key(seq):
     *mods, key = seq.split("+")
     for mod in mods:
         code |= MODS[mod]
-    if len(key) == 1 and key.isalnum():
+    if len(key) == 1 and 0x20 < ord(key) < 0x7f:  # Qt::Key = ASCII for printable keys
         code |= ord(key.upper())
     elif re.fullmatch(r"F([1-9]|1[0-9]|2[0-4])", key):
         code |= 0x01000030 + int(key[1:]) - 1
