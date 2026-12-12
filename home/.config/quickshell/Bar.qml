@@ -542,7 +542,9 @@ Item {
                 // Hidden in compact mode (narrow/vertical screens).
                 Cluster {
                     id: aiCluster
-                    visible: !panel.compact && Hyperion.configured
+                    // Not gated on Hyperion.configured: in this port the data
+                    // comes from ~/.local/bin/ai-usage, not the Hyperion server.
+                    visible: !panel.compact
                     active: panel.shell.aiOpen
                     onTriggered: panel.shell.fromScreen(panel.screenName).toggleAi()
                     // The two plans that matter, by their own marks: each
