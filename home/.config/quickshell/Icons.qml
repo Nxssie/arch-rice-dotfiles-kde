@@ -44,7 +44,7 @@ Singleton {
     readonly property string check: "\uf00c"
     readonly property string chevron: "\uf054"
     readonly property string plug: "\uf1e6"
-    readonly property string mouse: "\uf87c"   // nf-md-mouse (Nerd Fonts v2 MDI)
+    readonly property string mouse: String.fromCodePoint(0xf037d)   // nf-md-mouse (Nerd Fonts v3; v2 \uf87c is gone)
     readonly property string play: "\uf04b"
     readonly property string pause: "\uf04c"
     readonly property string next: "\uf051"
