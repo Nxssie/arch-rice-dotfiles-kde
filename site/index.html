@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Arch rice · KDE</title>
+  <meta name="description" content="Port a KDE Plasma del escritorio Hyprland + Quickshell de GodGMN: barra, dock, launcher, paneles y siete temas que lo re-tiñen todo." />
+  <meta name="theme-color" content="#1e1e2e" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231e1e2e'/%3E%3Cpath d='M16 6 25 25h-4l-5-11-5 11H7z' fill='%23cba6f7'/%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/src/style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="#top"><span class="dot"></span>arch rice <span class="faint">/ kde</span></a>
+    <nav>
+      <a href="#temas">Temas</a>
+      <a href="#que-trae">Qué trae</a>
+      <a href="#atajos">Atajos</a>
+      <a href="#instalar">Instalar</a>
+      <a href="#creditos">Créditos</a>
+    </nav>
+  </header>
+
+  <main id="top">
+    <section class="hero">
+      <div class="hero-art" aria-hidden="true"></div>
+      <div class="hero-inner wrap">
+        <p class="caption">Quickshell · KDE Plasma · Wayland</p>
+        <h1>El escritorio de GodGMN,<br />ahora sobre Plasma.</h1>
+        <p class="lead">
+          Barra, dock, launcher, paneles, notificaciones y un cambiador de temas que lo
+          re-tiñe todo a la vez. El shell original corría en Hyprland; este fork lo lleva a
+          KDE Plasma y KWin sin perder el estilo.
+        </p>
+        <div class="actions">
+          <a class="btn primary" href="https://github.com/Nxssie/arch-rice-dotfiles-kde">Ver el repo</a>
+          <a class="btn" href="https://github.com/GodGMN/arch-rice-dotfiles">El original de GodGMN</a>
+        </div>
+        <p class="credit-line">
+          Diseño y shell originales de <a href="https://github.com/GodGMN">GodGMN</a>.
+          Guía completa en <a href="https://arch.perrocarril.com">arch.perrocarril.com</a>.
+        </p>
+      </div>
+    </section>
+
+    <section id="temas" class="wrap section">
+      <div class="section-head">
+        <p class="caption">Temas</p>
+        <h2>Siete temas, un clic</h2>
+        <p class="sub">
+          En el escritorio, <kbd-row data-keys="Meta+T"></kbd-row> abre el carrusel y el cambio
+          llega a la barra, kitty, tmux, GTK, Discord, fcitx5 y la pantalla de login. Aquí
+          también: elige uno y la página cambia con él.
+        </p>
+      </div>
+      <div class="themes" id="themes" role="radiogroup" aria-label="Tema"></div>
+    </section>
+
+    <section id="que-trae" class="wrap section">
+      <div class="section-head">
+        <p class="caption">Qué trae</p>
+        <h2>Un shell entero en QML</h2>
+      </div>
+      <div class="grid">
+        <article class="card">
+          <p class="caption">Barra</p>
+          <h3>Paneles que se abren desde ella</h3>
+          <p>Red y VPN (NordVPN incluido), audio con niveles por app, sistema, calendario, uso de IA, contenedores y ajustes rápidos.</p>
+        </article>
+        <article class="card">
+          <p class="caption">Dock</p>
+          <h3>Apps fijadas en cada monitor</h3>
+          <p>Sabe qué ventanas hay abiertas en cualquier pantalla gracias a un script de KWin que publica la lista por D-Bus.</p>
+        </article>
+        <article class="card">
+          <p class="caption">Launcher</p>
+          <h3>Apps, comandos y cuentas</h3>
+          <p>Ordenado por uso reciente. Escribe una suma y se vuelve calculadora; con <kbd-row data-keys="Meta+V"></kbd-row> es el historial del portapapeles.</p>
+        </article>
+        <article class="card">
+          <p class="caption">Baterías</p>
+          <h3>Ratón, cascos y mando</h3>
+          <p>Lee UPower, BlueZ, headsetcontrol y ratones Razer por hidraw; suaviza las lecturas ruidosas y muestra cuándo cargan.</p>
+        </article>
+        <article class="card">
+          <p class="caption">Atajos</p>
+          <h3>Todos a la vista</h3>
+          <p><kbd-row data-keys="Meta+K"></kbd-row> lista cada atajo global con buscador, y Enter lo ejecuta por si no recuerdas las teclas.</p>
+        </article>
+        <article class="card">
+          <p class="caption">Notificaciones</p>
+          <h3>Toasts, centro y OSD</h3>
+          <p>Quickshell es el servidor de notificaciones; volumen, brillo y teclado se muestran en el mismo lenguaje visual.</p>
+        </article>
+      </div>
+    </section>
+
+    <section id="atajos" class="wrap section">
+      <div class="section-head">
+        <p class="caption">Atajos</p>
+        <h2>Lo que conviene saberse</h2>
+      </div>
+      <div class="shortcuts" id="shortcuts"></div>
+    </section>
+
+    <section id="instalar" class="wrap section">
+      <div class="section-head">
+        <p class="caption">Instalar</p>
+        <h2>Enlaces, no copias</h2>
+        <p class="sub">
+          <code>install.sh</code> enlaza <code>home/</code> en tu <code>$HOME</code>: editas en el repo y el
+          escritorio lo recoge al momento. Lo que reemplaza va a <code>~/.dotfiles-backup/</code>.
+        </p>
+      </div>
+      <div class="terminal">
+        <div class="terminal-bar"><span></span><span></span><span></span></div>
+        <pre><code><span class="c"># clona el fork</span>
+git clone https://github.com/Nxssie/arch-rice-dotfiles-kde
+cd arch-rice-dotfiles-kde
+
+<span class="c"># simulacro: enseña qué enlazaría</span>
+./install.sh
+
+<span class="c"># enlaza, con backup de lo que reemplace</span>
+./install.sh --yes
+
+<span class="c"># aplica un tema y vuelve a entrar en la sesión</span>
+~/.config/theme-switcher/switch-theme.sh Catppuccin</code></pre>
+      </div>
+
+      <div class="compare">
+        <div class="compare-row head"><span>Hyprland (original)</span><span>KDE (este fork)</span></div>
+        <div class="compare-row"><span><code>hyprland.lua</code> y sus binds</span><span>Atajos globales de KDE: un <code>.desktop</code> por panel que llama a <code>qs ipc</code></span></div>
+        <div class="compare-row"><span><code>hyprctl</code> para ventanas</span><span>Script de KWin + puente D-Bus para el dock</span></div>
+        <div class="compare-row"><span><code>quickshell-lock</code> e idle propios</span><span>Bloqueo e inactividad de Plasma</span></div>
+        <div class="compare-row"><span>Autostart en <code>hyprland.lua</code></span><span><code>~/.config/autostart/</code></span></div>
+      </div>
+    </section>
+
+    <section id="creditos" class="wrap section">
+      <div class="credits">
+        <p class="caption">Créditos</p>
+        <h2>Esto es de GodGMN</h2>
+        <p>
+          El diseño, el shell de Quickshell, el cambiador de temas, los siete temas, el tema de
+          SDDM y la guía son obra de <a href="https://github.com/GodGMN">GodGMN</a>, publicados en
+          <a href="https://github.com/GodGMN/arch-rice-dotfiles">arch-rice-dotfiles</a> bajo licencia MIT.
+          Este fork solo lo adapta a KDE Plasma y añade algunas piezas: el dock, las baterías de
+          periféricos y el panel de atajos.
+        </p>
+        <p>
+          Si te gusta, la estrella se la merece el original, y la guía en
+          <a href="https://arch.perrocarril.com">arch.perrocarril.com</a> explica cada pieza y las reglas del estilo.
+        </p>
+        <p class="faint small">
+          Fuentes: Hanken Grotesk e IBM Plex Mono (SIL Open Font License).
+        </p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="wrap footer">
+    <span>Port KDE por <a href="https://github.com/Nxssie">Nxssie</a> · original de <a href="https://github.com/GodGMN">GodGMN</a></span>
+    <span class="faint">MIT</span>
+  </footer>
+
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,294 @@
+/* Tokens follow the shell's Theme.qml: three seeds (base, text, accent) and
+   everything else mixed from them, so switching theme re-tints the page the
+   same way it re-tints the desktop. main.js sets the seeds. */
+:root {
+  --base: #1e1e2e;
+  --text-seed: #cdd6f4;
+  --accent: #cba6f7;
+  --accent-deep: #9e81c0;
+  --wallpaper: url("/themes/Catppuccin.webp");
+
+  --bg: color-mix(in oklab, var(--base) 94%, var(--text-seed));
+  --bar: color-mix(in oklab, var(--base) 91%, var(--text-seed));
+  --surface: color-mix(in oklab, var(--base) 87%, var(--text-seed));
+  --surface-hover: color-mix(in oklab, var(--base) 76%, var(--text-seed));
+  --border: color-mix(in oklab, var(--base) 76%, var(--text-seed));
+  --border-strong: color-mix(in oklab, var(--base) 62%, var(--text-seed));
+  --text: color-mix(in oklab, var(--text-seed) 70%, white);
+  --text-soft: color-mix(in oklab, var(--text) 84%, var(--surface));
+  --text-faint: color-mix(in oklab, var(--text) 52%, var(--surface));
+  --accent-text: color-mix(in oklab, var(--accent) 30%, white);
+  --accent-soft: color-mix(in oklab, var(--accent) 16%, transparent);
+
+  --sans: "Hanken Grotesk", ui-sans-serif, system-ui, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+  --r-tiny: 6px;
+  --r-small: 9px;
+  --r: 18px;
+  --ease: cubic-bezier(0.2, 0, 0, 1);
+  color-scheme: dark;
+}
+
+/* YoRHa is the one light theme. */
+:root[data-light] {
+  --bg: color-mix(in oklab, var(--base) 100%, white);
+  --bar: color-mix(in oklab, var(--base) 86%, white);
+  --surface: color-mix(in oklab, var(--base) 70%, white);
+  --surface-hover: color-mix(in oklab, var(--base) 93%, black);
+  --border: color-mix(in oklab, var(--base) 89%, black);
+  --border-strong: color-mix(in oklab, var(--base) 74%, black);
+  --text: color-mix(in oklab, var(--text-seed) 92%, black);
+  --text-soft: color-mix(in oklab, var(--text) 84%, var(--surface));
+  --text-faint: color-mix(in oklab, var(--text) 62%, var(--surface));
+  --accent-text: color-mix(in oklab, var(--accent) 58%, black);
+  color-scheme: light;
+}
+
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; scroll-padding-top: 72px; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 400 16px/1.6 var(--sans);
+  -webkit-font-smoothing: antialiased;
+  transition: background-color 300ms var(--ease), color 300ms var(--ease);
+}
+a { color: var(--accent-text); text-decoration-color: color-mix(in oklab, var(--accent) 50%, transparent); text-underline-offset: 3px; }
+a:hover { color: var(--accent); }
+code { font: 500 0.88em var(--mono); color: var(--accent-text); }
+img { max-width: 100%; }
+
+.wrap { width: min(1120px, 100%); margin-inline: auto; padding-inline: 24px; }
+.faint { color: var(--text-faint); }
+.small { font-size: 14px; }
+
+.caption {
+  margin: 0 0 10px;
+  font: 500 11px/1 var(--mono);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--accent-text);
+}
+
+/* Top bar: the shell's bar, flattened into a sticky header. */
+.topbar {
+  position: sticky;
+  top: env(safe-area-inset-top, 0px);
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 24px;
+  background: color-mix(in oklab, var(--bar) 82%, transparent);
+  backdrop-filter: blur(14px);
+  border-bottom: 1px solid color-mix(in oklab, var(--border) 60%, transparent);
+}
+.brand { display: flex; align-items: center; gap: 10px; color: var(--text); text-decoration: none; font: 500 14px var(--mono); }
+.brand .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 12px var(--accent); }
+.topbar nav { display: flex; gap: 4px; flex-wrap: wrap; justify-content: flex-end; }
+.topbar nav a {
+  padding: 6px 10px;
+  border-radius: var(--r-small);
+  color: var(--text-soft);
+  text-decoration: none;
+  font-size: 14px;
+}
+.topbar nav a:hover { background: var(--surface-hover); color: var(--text); }
+
+/* Hero sits on the active theme's wallpaper, like the launcher sits on its art. */
+.hero { position: relative; overflow: hidden; isolation: isolate; }
+.hero-art {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--wallpaper) center / cover no-repeat;
+  transition: opacity 300ms var(--ease);
+}
+.hero-art::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(90deg, color-mix(in oklab, var(--bg) 92%, transparent) 0%, color-mix(in oklab, var(--bg) 70%, transparent) 55%, color-mix(in oklab, var(--bg) 25%, transparent) 100%),
+    linear-gradient(0deg, var(--bg) 0%, transparent 35%);
+}
+.hero-inner { padding-block: clamp(72px, 14vw, 150px) clamp(64px, 10vw, 110px); }
+.hero h1 {
+  margin: 0 0 20px;
+  max-width: 17ch;
+  font-size: clamp(38px, 6.4vw, 72px);
+  line-height: 1.02;
+  letter-spacing: -0.03em;
+  font-weight: 700;
+}
+.lead { max-width: 56ch; margin: 0 0 30px; font-size: clamp(17px, 2vw, 19px); color: var(--text-soft); }
+.actions { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 22px; }
+.btn {
+  display: inline-flex;
+  align-items: center;
+  padding: 11px 18px;
+  border-radius: var(--r-small);
+  border: 1px solid var(--border-strong);
+  background: color-mix(in oklab, var(--surface) 80%, transparent);
+  color: var(--text);
+  text-decoration: none;
+  font-weight: 600;
+  transition: background-color 200ms var(--ease), border-color 200ms var(--ease), transform 200ms var(--ease);
+}
+.btn:hover { background: var(--surface-hover); color: var(--text); transform: translateY(-1px); }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--base); }
+:root[data-light] .btn.primary { color: white; }
+.btn.primary:hover { background: var(--accent-deep); border-color: var(--accent-deep); }
+.credit-line { margin: 0; font-size: 14px; color: var(--text-faint); }
+
+.section { padding-block: clamp(56px, 8vw, 96px) 0; }
+.section-head { margin-bottom: 28px; }
+.section h2 { margin: 0 0 10px; font-size: clamp(28px, 3.6vw, 40px); line-height: 1.1; letter-spacing: -0.02em; }
+.sub { max-width: 62ch; margin: 0; color: var(--text-soft); }
+
+/* Theme cards */
+.themes { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
+@media (min-width: 900px) { .themes { grid-template-columns: repeat(7, 1fr); } .theme { aspect-ratio: 3 / 4; } }
+.theme {
+  position: relative;
+  aspect-ratio: 4 / 3;
+  padding: 0;
+  overflow: hidden;
+  border-radius: var(--r-small);
+  border: 1px solid var(--border);
+  background: var(--surface) center / cover no-repeat;
+  cursor: pointer;
+  text-align: left;
+  transition: transform 200ms var(--ease), border-color 200ms var(--ease), box-shadow 200ms var(--ease);
+}
+.theme:hover { transform: translateY(-2px); border-color: var(--border-strong); }
+.theme[aria-checked="true"] { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft), 0 10px 30px -12px var(--accent); }
+.theme:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.theme-label {
+  position: absolute;
+  inset: auto 0 0 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 26px 12px 10px;
+  background: linear-gradient(0deg, rgb(0 0 0 / 0.72), transparent);
+  color: white;
+  font: 500 12px var(--mono);
+  letter-spacing: 0.04em;
+}
+.swatch { width: 10px; height: 10px; border-radius: 50%; flex: none; box-shadow: 0 0 0 1px rgb(255 255 255 / 0.4); }
+
+/* Feature cards: the shell's card + platter language. */
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px; }
+.card {
+  padding: 22px;
+  border-radius: var(--r);
+  background: color-mix(in oklab, var(--surface) 70%, transparent);
+  border: 1px solid color-mix(in oklab, var(--border) 70%, transparent);
+  transition: border-color 200ms var(--ease), background-color 200ms var(--ease);
+}
+.card:hover { border-color: color-mix(in oklab, var(--accent) 45%, transparent); }
+.card h3 { margin: 0 0 8px; font-size: 19px; line-height: 1.25; }
+.card p:last-child { margin: 0; color: var(--text-soft); font-size: 15px; }
+
+/* Key caps, as drawn by ShortcutsPanel.qml. */
+kbd-row, .keys { display: inline-flex; align-items: center; gap: 4px; vertical-align: middle; flex-wrap: wrap; }
+.cap {
+  display: inline-grid;
+  place-items: center;
+  min-width: 26px;
+  height: 24px;
+  padding: 0 7px;
+  border-radius: var(--r-tiny);
+  background: color-mix(in oklab, var(--base) 70%, transparent);
+  border: 1px solid color-mix(in oklab, var(--border-strong) 80%, transparent);
+  box-shadow: 0 1px 0 var(--border-strong);
+  color: var(--text);
+  font: 500 12px/1 var(--mono);
+}
+
+.shortcuts {
+  border-radius: var(--r);
+  background: color-mix(in oklab, var(--bar) 92%, transparent);
+  border: 1px solid var(--border);
+  padding: 10px;
+}
+.shortcut {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 10px 12px;
+  border-radius: var(--r-small);
+  position: relative;
+}
+.shortcut:hover { background: var(--surface-hover); }
+.shortcut:hover::before {
+  content: "";
+  position: absolute;
+  left: 1px;
+  top: 50%;
+  width: 2px;
+  height: 20px;
+  border-radius: 1px;
+  background: var(--accent);
+  transform: translateY(-50%);
+}
+.shortcut span:first-child { color: var(--text-soft); }
+
+/* Install */
+.terminal {
+  border-radius: var(--r);
+  overflow: hidden;
+  border: 1px solid var(--border);
+  background: color-mix(in oklab, var(--base) 96%, black);
+}
+.terminal-bar { display: flex; gap: 7px; padding: 12px 14px; border-bottom: 1px solid var(--border); }
+.terminal-bar span { width: 10px; height: 10px; border-radius: 50%; background: var(--border-strong); }
+.terminal-bar span:first-child { background: var(--accent); }
+.terminal pre { margin: 0; padding: 20px 22px; overflow-x: auto; }
+.terminal code { color: var(--text); font: 400 14px/1.75 var(--mono); }
+.terminal .c { color: var(--text-faint); }
+
+.compare { margin-top: 18px; border-radius: var(--r); border: 1px solid var(--border); overflow: hidden; }
+.compare-row { display: grid; grid-template-columns: 1fr 1.4fr; }
+.compare-row span { padding: 12px 16px; border-top: 1px solid var(--border); }
+.compare-row span:first-child { color: var(--text-faint); border-right: 1px solid var(--border); }
+.compare-row.head span { border-top: 0; background: var(--surface); font: 500 11px var(--mono); letter-spacing: 0.12em; text-transform: uppercase; color: var(--accent-text); }
+
+/* Credits get the accent edge: they are the point of the page's last word. */
+.credits {
+  padding: clamp(24px, 4vw, 40px);
+  border-radius: var(--r);
+  border: 1px solid color-mix(in oklab, var(--accent) 40%, transparent);
+  background:
+    radial-gradient(120% 140% at 0% 0%, var(--accent-soft), transparent 60%),
+    color-mix(in oklab, var(--surface) 60%, transparent);
+}
+.credits p { max-width: 68ch; color: var(--text-soft); }
+.credits p:last-child { margin-bottom: 0; }
+
+.footer {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding-block: 56px calc(40px + env(safe-area-inset-bottom, 0px));
+  color: var(--text-soft);
+  font-size: 14px;
+}
+
+@media (max-width: 640px) {
+  .topbar nav a:not(:last-child) { display: none; }
+  .compare-row { grid-template-columns: 1fr; }
+  .compare-row span:first-child { border-right: 0; padding-bottom: 2px; }
+  .compare-row span:last-child { border-top: 0; padding-top: 2px; }
+  .compare-row.head { display: none; }
+  .shortcut { flex-wrap: wrap; gap: 6px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition: none !important; scroll-behavior: auto !important; }
+}
