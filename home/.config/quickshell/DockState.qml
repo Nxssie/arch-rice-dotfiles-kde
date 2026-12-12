@@ -19,6 +19,8 @@ Singleton {
     // [{ id, appId, desktopFile, title, active, minimized, output }]
     property var windows: []
     property var pinned: []
+    // Order of running unpinned apps the user dragged into place (this session).
+    property var unpinnedOrder: []
     // Output of the focused window (KWin gives no focused-monitor API to clients).
     readonly property string activeOutput: {
         const w = windows.find(win => win.active);
@@ -31,14 +33,23 @@ Singleton {
 
     function entryFor(key) {
         if (!key) return null;
-        return DesktopEntries.byId(key) || DesktopEntries.heuristicLookup(key);
+        return DesktopEntries.byId(key) || steamEntry(key) || DesktopEntries.heuristicLookup(key);
     }
 
-    // Pinned apps first (always shown, and always reporting every window they
-    // have, whichever output it lives on), then running unpinned apps for this
-    // screen. Pinned state has to be global: a window on the other monitor is
-    // still running, and clicking the icon here has to reach it instead of
-    // launching a second copy.
+    // Proton games report the class "steam_app_<appid>", which names no
+    // desktop file. Steam's own shortcut for the game (Warframe.desktop) runs
+    // "steam steam://rungameid/<appid>": match it by that id instead.
+    function steamEntry(key) {
+        const m = /^steam_app_(\d+)$/i.exec(key);
+        if (!m) return null;
+        const needle = "rungameid/" + m[1];
+        return DesktopEntries.applications.values.find(e =>
+            (e.command || []).join(" ").includes(needle) || (e.execString || "").includes(needle)) || null;
+    }
+
+    // Pinned apps first, then every running unpinned app. The dock is global:
+    // every screen shows the same list, with every window whichever output it
+    // lives on. screenName is unused; kept so callers need not change.
     function itemsFor(screenName) {
         const items = [];
         const byKey = {};
@@ -59,12 +70,15 @@ Singleton {
                 item.windows.push(win);
                 continue;
             }
-            // Unpinned apps stay per screen: each dock lists its own windows.
-            if (screenName && win.output !== screenName) continue;
             item = { key: key, pinned: false, windows: [win] };
             byKey[key] = item;
             items.push(item);
         }
+        // Unpinned apps in the order they were dragged to; new ones at the end.
+        const rank = k => { const i = unpinnedOrder.indexOf(k); return i < 0 ? 1e6 : i; };
+        const loose = items.filter(i => !i.pinned);
+        loose.sort((a, b) => rank(a.key) - rank(b.key));
+        items.splice(items.length - loose.length, loose.length, ...loose);
         // Running but hidden to the tray: no window anywhere, but its MPRIS
         // player can still raise it. Shown on every dock (it has no output),
         // flagged hidden so a click raises it instead of relaunching.
@@ -154,8 +168,49 @@ Singleton {
         });
     }
 
+    // A desktop action ("New private window"...), through launch-here too.
+    function runAction(entry, action) {
+        if (!action || !action.command || action.command.length === 0) return;
+        Quickshell.execDetached({
+            command: ["/home/nxssie/.local/bin/launch-here"].concat(action.command),
+            workingDirectory: entry ? entry.workingDirectory : ""
+        });
+    }
+
+    function focus(win) {
+        Quickshell.execDetached([helper, "show", win.id]);
+    }
+
     function close(win) {
         Quickshell.execDetached([helper, "close", win.id]);
+    }
+
+    // Drop items[from] at slot "to" of that same list (as the dock showed it).
+    // Pinned apps keep to the pinned block; an unpinned app dropped with pin
+    // set becomes pinned at that spot (to == pinned count: last).
+    function move(items, from, to, pin) {
+        const item = items[from];
+        if (!item) return;
+        const pinnedCount = items.filter(i => i.pinned).length;
+        const pinKeys = items.filter(i => i.pinned).map(i => i.key);
+        if (item.pinned) {
+            pinKeys.splice(pinKeys.indexOf(item.key), 1);
+            pinKeys.splice(Math.min(to, pinnedCount - 1), 0, item.key);
+            savePinned(pinKeys);
+        } else if (pin) {
+            pinKeys.splice(to, 0, item.key);
+            savePinned(pinKeys);
+        } else {
+            const loose = items.filter(i => !i.pinned).map(i => i.key);
+            loose.splice(loose.indexOf(item.key), 1);
+            loose.splice(to - pinnedCount, 0, item.key);
+            unpinnedOrder = loose;
+        }
+    }
+
+    function savePinned(next) {
+        root.pinned = next;
+        pinnedFile.setText(JSON.stringify(next, null, 2) + "\n");
     }
 
     function togglePin(item) {

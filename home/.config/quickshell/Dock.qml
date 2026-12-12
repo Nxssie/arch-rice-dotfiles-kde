@@ -6,7 +6,8 @@ import Quickshell.Widgets
 // Bottom dock, one per screen. Auto-hides: a thin strip along the bottom edge
 // reveals it on hover, and it slides away shortly after the pointer leaves.
 // Left click focuses / cycles / launches, middle click opens a new window,
-// right click pins or unpins.
+// right click opens a context menu (desktop actions, new window, pin, close).
+// Hovering an app with windows lists them in a popup above the icon.
 PanelWindow {
     id: dock
     required property var modelData
@@ -19,7 +20,44 @@ PanelWindow {
     readonly property int sideRoom: 160 // space beside it so long labels aren't cut
     readonly property int bodyWidth: Math.max(row.implicitWidth + pad * 2, 120)
     readonly property int bodyHeight: iconSize + pad * 2 + 6
-    readonly property var items: DockState.itemsFor(screen ? screen.name : "")
+    // Frozen while an icon is dragged: the list is rebuilt on every window
+    // update, and destroying the delegate under the pointer ends the drag.
+    readonly property var liveItems: DockState.itemsFor(screen ? screen.name : "")
+    property var items: liveItems
+    onLiveItemsChanged: if (!dragKey) items = liveItems
+
+    // Drag to reorder. The dragged icon follows the pointer and the others
+    // slide aside; the new order is committed on release.
+    readonly property int cellStep: iconSize + 6 + 6
+    property string dragKey: ""
+    property int dragFrom: -1
+    property real dragDx: 0
+    readonly property int pinnedCount: items.filter(i => i.pinned).length
+    // The divider counts as a slot of its own while dragging: an unpinned app
+    // pulled half a cell left of its first place stays put and the divider
+    // hops to its right (pinned last, nothing else moves); further left it
+    // slides in among the pinned ones. Pinned apps stay in the pinned block.
+    readonly property var dragTarget: {
+        if (dragKey === "") return { to: -1, pin: false };
+        const n = items.length, p = pinnedCount, steps = dragDx / cellStep;
+        if (items[dragFrom] && items[dragFrom].pinned)
+            return { to: Math.max(0, Math.min(p - 1, Math.round(dragFrom + steps))), pin: true };
+        const slot = Math.round(dragFrom + 1 + steps);
+        if (slot >= p + 1) return { to: Math.max(p, Math.min(n - 1, slot - 1)), pin: false };
+        return { to: Math.max(0, Math.min(p, slot)), pin: true };
+    }
+    readonly property int dragTo: dragTarget.to
+    // Pinned count as it will be after the drop: where the divider goes.
+    readonly property int dividerAt: dragKey !== "" && dragTarget.pin && !(items[dragFrom] || {}).pinned
+        ? pinnedCount + 1 : pinnedCount
+    function endDrag(commit) {
+        const pinning = dragTarget.pin && !(items[dragFrom] || {}).pinned;
+        if (commit && (dragTo !== dragFrom || pinning)) DockState.move(items, dragFrom, dragTo, dragTarget.pin);
+        dragKey = "";
+        dragDx = 0;
+        dragFrom = -1;
+        items = liveItems;
+    }
     // A button held over the dock pins it open. Without this, a slow right
     // click (or one that lands while the pointer crosses the body) could start
     // the hide timer, swap the input mask to the bottom strip mid-press, and
@@ -27,8 +65,8 @@ PanelWindow {
     // activating something at the same time.
     property bool holdingButton: false
     property bool revealed: bodyHover.hovered || hitArea.containsMouse || edge.containsMouse
-        || menuOpen || holdingButton
-    property bool menuOpen: false
+        || menuOpen || preview.visible || holdingButton
+    readonly property bool menuOpen: menu.visible
     property bool shown: false
 
     onRevealedChanged: {
@@ -36,6 +74,117 @@ PanelWindow {
         else hideTimer.restart();
     }
     Timer { id: hideTimer; interval: 500; onTriggered: dock.shown = false }
+    onShownChanged: if (!shown) { preview.visible = false; menu.visible = false; }
+
+    // Hover preview: opens after a short dwell on an icon with windows, and
+    // closes a moment after the pointer leaves both the icon and the popup.
+    // Tracked by key, not by delegate: the Repeater rebuilds every cell on
+    // each window-list update, which would destroy an anchored Item.
+    property string hoverKey: ""
+    function itemByKey(key) { return key ? dock.items.find(i => i.key === key) || null : null; }
+    // Anchor rect (window coords) of the icon with that key, top edge of the cell.
+    function cellRect(key) {
+        const index = dock.items.findIndex(i => i.key === key);
+        const cell = dock.iconSize + 6;
+        const x = dock.sideRoom + row.x + Math.max(index, 0) * (cell + row.spacing);
+        return Qt.rect(x, dock.tipRoom + (dock.bodyHeight - cell) / 2, cell, cell);
+    }
+    // The popups never move: each spans the whole dock window, anchored above
+    // the body, and only its box (the input mask) slides over the icon. A
+    // shown popup was not repositioned when its anchor changed, so moving
+    // from one icon to another left the list over the first one.
+    function boxX(key, boxWidth) {
+        const r = cellRect(key);
+        return Math.max(0, Math.min(dock.width - boxWidth, r.x + r.width / 2 - boxWidth / 2));
+    }
+    function showAt(popup, key) {
+        popup.key = key;
+        popup.visible = true;
+    }
+
+    // Popup state lives here; the windows themselves are rebuilt on every
+    // open (LazyLoader) and whenever the dock changes width. Quickshell
+    // places a popup once, when it is first mapped, and a later anchor or size
+    // change left it where it was: over the wrong icon, or off to one side.
+    // Fixed height, box at the bottom, so content changes never resize it.
+    readonly property int popupHeight: 480
+    property bool relayout: false
+    onWidthChanged: if (preview.visible || menu.visible) {
+        relayout = true;
+        Qt.callLater(() => dock.relayout = false);
+    }
+    QtObject {
+        id: preview
+        property bool visible: false
+        property bool hovered: false
+        property string key: ""
+        readonly property var item: dock.itemByKey(key)
+        readonly property var entry: item ? DockState.entryFor(item.key) : null
+        onVisibleChanged: if (!visible) { key = ""; hovered = false; }
+        // Gone when the app's last window closes.
+        onItemChanged: if (visible && (!item || item.windows.length === 0)) visible = false
+    }
+    QtObject {
+        id: menu
+        property bool visible: false
+        property string title: ""
+        property var items: []
+        property string key: ""
+    }
+
+    Timer {
+        id: previewOpenTimer
+        interval: 350
+        onTriggered: {
+            const item = dock.itemByKey(dock.hoverKey);
+            if (!item || menu.visible || item.windows.length === 0) return;
+            dock.showAt(preview, dock.hoverKey);
+        }
+    }
+    Timer {
+        id: previewCloseTimer
+        interval: 250
+        onTriggered: if (!preview.hovered && dock.hoverKey !== preview.key) preview.visible = false
+    }
+    function cellHovered(key, inside) {
+        if (inside) {
+            hoverKey = key;
+            previewCloseTimer.stop();
+            const item = itemByKey(key);
+            if (preview.visible && preview.key !== key) {
+                // Moving along the dock: swap at once instead of waiting again.
+                if (item && item.windows.length > 0) { showAt(preview, key); return; }
+                preview.visible = false;
+            }
+            previewOpenTimer.restart();
+        } else {
+            if (hoverKey === key) hoverKey = "";
+            previewOpenTimer.stop();
+            previewCloseTimer.restart();
+        }
+    }
+
+    function openMenu(item, entry) {
+        previewOpenTimer.stop();
+        preview.visible = false;
+        const list = [];
+        for (const action of (entry && entry.actions) || [])
+            list.push({ label: action.name, icon: action.icon, run: () => DockState.runAction(entry, action) });
+        if (list.length) list.push({ separator: true });
+        if (entry) list.push({ label: "New window", icon: "window-new", run: () => DockState.launch(item, true) });
+        list.push({ label: item.pinned ? "Unpin from dock" : "Pin to dock",
+                    icon: item.pinned ? "window-unpin" : "window-pin",
+                    run: () => DockState.togglePin(item) });
+        if (item.windows.length > 0) {
+            list.push({ separator: true });
+            list.push({ label: item.windows.length > 1 ? "Close all windows" : "Close window",
+                        icon: "window-close",
+                        run: () => item.windows.forEach(w => DockState.close(w)) });
+        }
+        menu.title = entry ? entry.name : item.key;
+        menu.items = list;
+        showAt(menu, item.key);
+    }
 
     anchors.bottom: true
     implicitWidth: bodyWidth + sideRoom * 2
@@ -84,6 +233,22 @@ PanelWindow {
         // MouseAreas (a sibling MouseArea lost hover there and hid the dock).
         HoverHandler { id: bodyHover }
 
+        // Divider between pinned apps and the running unpinned ones, drawn in
+        // the gap between two icons so it changes neither layout nor drag math.
+        Rectangle {
+            visible: dock.dividerAt > 0 && dock.dividerAt < dock.items.length
+            x: row.x + dock.dividerAt * dock.cellStep - row.spacing / 2 - width / 2
+            Behavior on x {
+                enabled: dock.dragKey !== ""
+                NumberAnimation { duration: Theme.motionMicro; easing.type: Easing.OutCubic }
+            }
+            anchors.verticalCenter: parent.verticalCenter
+            width: 1
+            height: dock.iconSize - 12
+            radius: 1
+            color: Theme.border
+        }
+
         Row {
             id: row
             anchors.centerIn: parent
@@ -94,6 +259,20 @@ PanelWindow {
                 Item {
                     id: cell
                     required property var modelData
+                    required property int index
+                    readonly property bool dragged: dock.dragKey !== "" && dock.dragFrom === index
+                    // Make room for the dragged icon at its target slot.
+                    readonly property real shift: dock.dragKey === "" || dragged ? 0
+                        : dock.dragFrom < index && index <= dock.dragTo ? -dock.cellStep
+                        : dock.dragTo <= index && index < dock.dragFrom ? dock.cellStep : 0
+                    z: dragged ? 1 : 0
+                    transform: Translate {
+                        x: cell.dragged ? dock.dragDx : cell.shift
+                        Behavior on x {
+                            enabled: !cell.dragged && dock.dragKey !== ""
+                            NumberAnimation { duration: Theme.motionMicro; easing.type: Easing.OutCubic }
+                        }
+                    }
                     readonly property var entry: DockState.entryFor(modelData.key)
                     readonly property bool running: modelData.windows.length > 0 || !!modelData.hidden
                     readonly property bool focused: modelData.windows.some(w => w.active)
@@ -146,20 +325,51 @@ PanelWindow {
                         hoverEnabled: true
                         acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
                         cursorShape: Qt.PointingHandCursor
-                        onPressed: dock.holdingButton = true
-                        onReleased: dock.holdingButton = false
-                        onCanceled: dock.holdingButton = false
+                        property real pressX: 0
+                        property bool wasDrag: false
+                        onPressed: event => {
+                            dock.holdingButton = true;
+                            pressX = mapToItem(row, event.x, event.y).x;
+                            wasDrag = false;
+                        }
+                        onPositionChanged: event => {
+                            if (!(pressedButtons & Qt.LeftButton)) return;
+                            const dx = mapToItem(row, event.x, event.y).x - pressX;
+                            if (dock.dragKey === "" && Math.abs(dx) > 8) {
+                                previewOpenTimer.stop();
+                                preview.visible = false;
+                                dock.dragFrom = cell.index;
+                                dock.dragKey = cell.modelData.key;
+                                wasDrag = true;
+                            }
+                            if (dock.dragKey !== "") dock.dragDx = dx;
+                        }
+                        onReleased: {
+                            dock.holdingButton = false;
+                            // Deferred, like togglePin: committing rebuilds the
+                            // delegates, this one included, mid-handler.
+                            if (dock.dragKey !== "") Qt.callLater(() => dock.endDrag(true));
+                        }
+                        onCanceled: {
+                            dock.holdingButton = false;
+                            if (dock.dragKey !== "") dock.endDrag(false);
+                        }
+                        onContainsMouseChanged: if (dock.dragKey === "") dock.cellHovered(cell.modelData.key, containsMouse)
                         onClicked: event => {
                             event.accepted = true;
+                            if (wasDrag) return;
+                            if (event.button === Qt.RightButton) { dock.openMenu(cell.modelData, cell.entry); return; }
+                            preview.visible = false;
+                            previewOpenTimer.stop();
                             if (event.button === Qt.MiddleButton) DockState.launch(cell.modelData, true);
-                            else if (event.button === Qt.RightButton) DockState.togglePin(cell.modelData);
                             else DockState.activate(cell.modelData, dock.screen ? dock.screen.name : "");
                         }
                     }
 
                     // Name / window title above the icon on hover.
                     Rectangle {
-                        visible: mouse.containsMouse
+                        visible: mouse.containsMouse && !menu.visible && dock.dragKey === ""
+                            && !(preview.visible && preview.key === cell.modelData.key)
                         anchors.horizontalCenter: parent.horizontalCenter
                         y: -height - 8
                         width: tip.implicitWidth + 16
@@ -189,5 +399,239 @@ PanelWindow {
                 }
             }
         }
+    }
+
+    // Window list for the hovered app.
+    LazyLoader {
+    active: preview.visible && !dock.relayout
+    PopupWindow {
+        anchor.window: dock
+        anchor.rect.x: 0
+        anchor.rect.y: dock.tipRoom
+        anchor.rect.width: dock.width
+        anchor.rect.height: 1
+        mask: Region { item: previewBox }
+        anchor.edges: Edges.Top
+        anchor.gravity: Edges.Top
+        implicitWidth: dock.width
+        implicitHeight: dock.popupHeight
+        color: "transparent"
+        visible: true
+
+        HoverHandler {
+            onHoveredChanged: {
+                preview.hovered = hovered;
+                if (hovered) previewCloseTimer.stop(); else previewCloseTimer.restart();
+            }
+        }
+
+        Rectangle {
+            id: previewBox
+            width: 300
+            x: dock.boxX(preview.key, width)
+            y: parent.height - height - 6
+            height: previewCol.implicitHeight + 12
+            radius: Theme.radiusMedium
+            color: Theme.bar
+            border.width: 1
+            border.color: Theme.border
+
+            Column {
+                id: previewCol
+                x: 6; y: 6
+                width: parent.width - 12
+                spacing: 2
+
+                Text {
+                    width: parent.width
+                    leftPadding: 8; topPadding: 2; bottomPadding: 4
+                    text: preview.entry ? preview.entry.name : (preview.item ? preview.item.key : "")
+                    elide: Text.ElideRight
+                    color: Theme.textDim
+                    font.family: Theme.fontSans
+                    font.pixelSize: Theme.fontCaption
+                    font.weight: Font.Medium
+                }
+
+                Repeater {
+                    model: preview.item ? preview.item.windows : []
+                    Rectangle {
+                        id: winRow
+                        required property var modelData
+                        width: previewCol.width
+                        height: 34
+                        radius: Theme.radiusSmall
+                        color: winMouse.containsMouse ? Theme.surfaceHover
+                             : modelData.active ? Theme.accentSoft : "transparent"
+
+                        MouseArea {
+                            id: winMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            acceptedButtons: Qt.LeftButton | Qt.MiddleButton
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: event => {
+                                if (event.button === Qt.MiddleButton) DockState.close(winRow.modelData);
+                                else { DockState.focus(winRow.modelData); preview.visible = false; }
+                            }
+                        }
+                        IconImage {
+                            id: winIcon
+                            x: 8
+                            anchors.verticalCenter: parent.verticalCenter
+                            implicitSize: 18
+                            source: Quickshell.iconPath(preview.entry ? preview.entry.icon : winRow.modelData.appId,
+                                                        "application-x-executable")
+                            opacity: winRow.modelData.minimized ? 0.5 : 1
+                        }
+                        Text {
+                            anchors.left: winIcon.right
+                            anchors.leftMargin: 8
+                            anchors.right: closeBtn.left
+                            anchors.rightMargin: 6
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: winRow.modelData.title || "(untitled)"
+                            elide: Text.ElideRight
+                            color: winRow.modelData.minimized ? Theme.textDim : Theme.text
+                            font.family: Theme.fontSans
+                            font.pixelSize: Theme.fontBody
+                            font.italic: winRow.modelData.minimized
+                        }
+                        Rectangle {
+                            id: closeBtn
+                            anchors.right: parent.right
+                            anchors.rightMargin: 5
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 24; height: 24
+                            radius: Theme.radiusSmall
+                            visible: winMouse.containsMouse || closeMouse.containsMouse
+                            color: closeMouse.containsMouse ? Theme.surfaceRaised : "transparent"
+                            Text {
+                                anchors.centerIn: parent
+                                text: "✕"
+                                color: closeMouse.containsMouse ? Theme.text : Theme.textDim
+                                font.pixelSize: 12
+                            }
+                            MouseArea {
+                                id: closeMouse
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: DockState.close(winRow.modelData)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    }
+
+    // Right-click menu.
+    LazyLoader {
+    active: menu.visible && !dock.relayout
+    PopupWindow {
+        anchor.window: dock
+        anchor.rect.x: 0
+        anchor.rect.y: dock.tipRoom
+        anchor.rect.width: dock.width
+        anchor.rect.height: 1
+        mask: Region { item: menuBox }
+        anchor.edges: Edges.Top
+        anchor.gravity: Edges.Top
+        implicitWidth: dock.width
+        implicitHeight: dock.popupHeight
+        color: "transparent"
+        visible: true
+        grabFocus: true
+        // Dismissed by the compositor (click outside): drop the state too.
+        onVisibleChanged: if (!visible) menu.visible = false
+        Component.onCompleted: Qt.callLater(() => menuCol.forceActiveFocus())
+
+        Rectangle {
+            id: menuBox
+            width: 240
+            x: dock.boxX(menu.key, width)
+            y: parent.height - height - 6
+            height: menuCol.implicitHeight + 12
+            radius: Theme.radiusMedium
+            color: Theme.bar
+            border.width: 1
+            border.color: Theme.border
+
+            Column {
+                id: menuCol
+                x: 6; y: 6
+                width: parent.width - 12
+                spacing: 2
+                focus: true
+                Keys.onEscapePressed: menu.visible = false
+
+                Text {
+                    width: parent.width
+                    leftPadding: 8; topPadding: 2; bottomPadding: 4
+                    text: menu.title
+                    elide: Text.ElideRight
+                    color: Theme.textDim
+                    font.family: Theme.fontSans
+                    font.pixelSize: Theme.fontCaption
+                    font.weight: Font.Medium
+                }
+
+                Repeater {
+                    model: menu.items
+                    Rectangle {
+                        id: menuRow
+                        required property var modelData
+                        width: menuCol.width
+                        height: modelData.separator ? 9 : 32
+                        radius: Theme.radiusSmall
+                        color: !modelData.separator && rowMouse.containsMouse ? Theme.accentSoft : "transparent"
+
+                        Rectangle {
+                            visible: !!menuRow.modelData.separator
+                            anchors.centerIn: parent
+                            width: parent.width - 16
+                            height: 1
+                            color: Theme.border
+                        }
+                        IconImage {
+                            id: rowIcon
+                            visible: !menuRow.modelData.separator
+                            x: 8
+                            anchors.verticalCenter: parent.verticalCenter
+                            implicitSize: 16
+                            source: menuRow.modelData.icon ? Quickshell.iconPath(menuRow.modelData.icon, true) : ""
+                        }
+                        Text {
+                            visible: !menuRow.modelData.separator
+                            anchors.left: rowIcon.right
+                            anchors.leftMargin: 10
+                            anchors.right: parent.right
+                            anchors.rightMargin: 8
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: menuRow.modelData.label || ""
+                            elide: Text.ElideRight
+                            color: rowMouse.containsMouse ? Theme.accentText : Theme.text
+                            font.family: Theme.fontSans
+                            font.pixelSize: Theme.fontBody
+                        }
+                        MouseArea {
+                            id: rowMouse
+                            anchors.fill: parent
+                            enabled: !menuRow.modelData.separator
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: {
+                                const run = menuRow.modelData.run;
+                                menu.visible = false;
+                                if (run) run();
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
     }
 }
