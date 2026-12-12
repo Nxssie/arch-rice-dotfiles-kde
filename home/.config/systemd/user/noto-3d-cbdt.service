@@ -1,0 +1,12 @@
+# Also runs at login, in case the fonts changed while the watcher was off;
+# --if-stale makes that a no-op when the copy is up to date.
+[Unit]
+Description=Rebuild Noto Emoji 3D as CBDT for Qt
+
+[Service]
+Type=oneshot
+Nice=10
+ExecStart=%h/.local/bin/noto-3d-cbdt --if-stale
+
+[Install]
+WantedBy=default.target

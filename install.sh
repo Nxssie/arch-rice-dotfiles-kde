@@ -73,6 +73,12 @@ if [ "$DRY" = 1 ]; then
     exit 0
 fi
 command -v fc-cache >/dev/null && fc-cache -f >/dev/null
+# Noto Emoji 3D rebuilt for Qt, and rebuilt again whenever pacman updates it.
+if [ -f /usr/share/fonts/noto/Noto-3D-192.ttf ]; then
+    systemctl --user daemon-reload
+    systemctl --user enable --now noto-3d-cbdt.path noto-3d-cbdt.service >/dev/null 2>&1 ||
+        echo "warning: could not enable noto-3d-cbdt (systemctl --user status noto-3d-cbdt)"
+fi
 echo "Installed. Backups (if any): $BK"
 echo "New global shortcut? ~/.local/bin/rice-shortcuts bind <file>.desktop Meta+X"
 echo "Do NOT restart app-rice\\x2dquickshell@autostart.service (kills apps in its cgroup)."

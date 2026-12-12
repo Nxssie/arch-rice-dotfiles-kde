@@ -1,0 +1,12 @@
+# Rebuild the CBDT copy of Noto Emoji 3D whenever pacman updates either
+# source font (see ~/.local/bin/noto-3d-cbdt).
+[Unit]
+Description=Watch the Noto emoji fonts for updates
+
+[Path]
+PathChanged=/usr/share/fonts/noto/Noto-3D-192.ttf
+PathChanged=/usr/share/fonts/noto/NotoColorEmoji.ttf
+Unit=noto-3d-cbdt.service
+
+[Install]
+WantedBy=default.target

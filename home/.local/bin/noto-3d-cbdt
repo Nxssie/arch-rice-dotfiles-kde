@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/python3
 """Rebuild Google's Noto Emoji 3D (sbix) as a CBDT font Qt renders properly.
 
 noto-fonts-emoji-3d ships sbix bitmaps (Apple's format). Qt/FreeType places
@@ -8,13 +8,18 @@ use it as the template: same glyph names, cmap and GSUB (ZWJ sequences, skin
 tones), with each 136x128 bitmap replaced by the 3D drawing (sbix 109 ppem
 strike, 128x128, centred). Glyphs the 3D font lacks keep the flat art.
 
-Needs fonttools and pillow. Usage:
-    noto-3d-cbdt.py [out.ttf]   (default ~/.local/share/fonts/Noto3DColorEmoji.ttf)
+Needs python-fonttools and python-pillow (system Python, not mise's). Usage:
+    noto-3d-cbdt [--if-stale] [out.ttf]
+        default out: ~/.local/share/fonts/Noto3DColorEmoji.ttf
+        --if-stale: do nothing unless the output is missing or older than
+                    either source font (what the systemd unit runs)
+Rerun automatically by noto-3d-cbdt.path whenever pacman updates the 3D font.
 The output keeps the family name "Noto Color Emoji"; fontconfig must reject
 the two system files (see ~/.config/fontconfig/conf.d/75-emoji.conf).
 """
 import io
 import os
+import subprocess
 import sys
 
 from fontTools.ttLib import TTFont
@@ -22,8 +27,16 @@ from PIL import Image
 
 FLAT = "/usr/share/fonts/noto/NotoColorEmoji.ttf"
 SBIX = "/usr/share/fonts/noto/Noto-3D-192.ttf"
-out = sys.argv[1] if len(sys.argv) > 1 else os.path.expanduser(
-    "~/.local/share/fonts/Noto3DColorEmoji.ttf")
+args = sys.argv[1:]
+if_stale = "--if-stale" in args
+args = [a for a in args if a != "--if-stale"]
+out = args[0] if args else os.path.expanduser("~/.local/share/fonts/Noto3DColorEmoji.ttf")
+
+if not os.path.exists(SBIX):
+    sys.exit(f"{SBIX} missing: install noto-fonts-emoji-3d")
+if if_stale and os.path.exists(out) and os.path.getmtime(out) >= max(
+        os.path.getmtime(FLAT), os.path.getmtime(SBIX)):
+    sys.exit(0)
 
 flat = TTFont(FLAT)
 art = TTFont(SBIX)["sbix"].strikes[109].glyphs
@@ -47,5 +60,11 @@ for strike in flat["CBDT"].strikeData:
         replaced += 1
 
 os.makedirs(os.path.dirname(out), exist_ok=True)
-flat.save(out)
+tmp = out + ".tmp"
+flat.save(tmp)
+os.replace(tmp, out)  # never a half-written font in the fonts dir
 print(f"{out}: {replaced} glyphs from the 3D font, {kept} kept flat")
+subprocess.run(["fc-cache", "-f"], check=False)
+if if_stale:  # run by systemd after a font update: tell the owner
+    subprocess.run(["notify-send", "-a", "Emoji", "Emoji 3D actualizados",
+                    "Reinicia las apps (y Quickshell) para verlos."], check=False)
