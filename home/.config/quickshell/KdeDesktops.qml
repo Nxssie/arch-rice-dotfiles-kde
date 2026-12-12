@@ -19,26 +19,39 @@ Singleton {
             "/VirtualDesktopManager", "org.kde.KWin.VirtualDesktopManager", "current", "s", id]);
     }
 
+    // One-shot read of the current state.
     Process {
-        id: watcher
+        id: reader
         running: true
         command: ["sh", "-c",
-            "emit() { busctl --user -j get-property org.kde.KWin /VirtualDesktopManager " +
+            "busctl --user -j get-property org.kde.KWin /VirtualDesktopManager " +
             "org.kde.KWin.VirtualDesktopManager current desktops 2>/dev/null | " +
-            "jq -c -s '{current: .[0].data, desktops: [.[1].data[] | {index: .[0], id: .[1], name: .[2]}]}' 2>/dev/null; }; " +
-            "emit; " +
-            "dbus-monitor --session \"type='signal',path='/VirtualDesktopManager'\" 2>/dev/null | " +
-            // emit failing means our stdout is gone (Quickshell reloaded or
-            // quit): leave, or this pipeline outlives the shell as an orphan.
-            "while read -r line; do case \"$line\" in signal*) emit || exit 1 ;; esac; done"]
-        stdout: SplitParser {
-            onRead: data => {
+            "jq -c -s '{current: .[0].data, desktops: [.[1].data[] | {index: .[0], id: .[1], name: .[2]}]}'"]
+        stdout: StdioCollector {
+            onStreamFinished: {
                 try {
-                    const state = JSON.parse(data);
+                    const state = JSON.parse(text);
                     root.desktops = state.desktops || [];
                     root.current = state.current || "";
                 } catch (e) {}
             }
+        }
+    }
+    function refresh() {
+        if (reader.running) rereadTimer.restart();
+        else reader.running = true;
+    }
+    Timer { id: rereadTimer; interval: 100; onTriggered: root.refresh() }
+
+    // dbus-monitor run directly, not at the end of a shell pipeline: a
+    // pipeline outlived every hot reload as an orphan (they piled up in the
+    // service's cgroup); a direct child is killed with its Process.
+    Process {
+        id: watcher
+        running: true
+        command: ["dbus-monitor", "--session", "type='signal',path='/VirtualDesktopManager'"]
+        stdout: SplitParser {
+            onRead: line => { if (line.startsWith("signal")) root.refresh(); }
         }
         // KWin restarting or the session bus hiccuping should not leave the
         // bar frozen: restart the watcher.
@@ -47,6 +60,6 @@ Singleton {
     Timer {
         id: restartTimer
         interval: 2000
-        onTriggered: watcher.running = true
+        onTriggered: { watcher.running = true; root.refresh(); }
     }
 }
