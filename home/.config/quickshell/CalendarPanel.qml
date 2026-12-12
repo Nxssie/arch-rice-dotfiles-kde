@@ -94,8 +94,8 @@ Popover {
     }
 
     open: shell.calendarOpen
-    cardWidth: 1000
-    cardHeight: 620
+    cardWidth: Hyperion.configured ? 1000 : 404
+    cardHeight: Hyperion.configured ? 620 : 454
     onOpened: {
         refreshToday(new Date());
         resetToToday();
@@ -175,7 +175,7 @@ Popover {
             // reads as context for the big number above it, not as a smaller
             // competing one.
             Section {
-                visible: false   // weather disabled for now (needs Hyperion)
+                visible: Hyperion.configured
                 ColumnLayout {
                     anchors.fill: parent
                     spacing: 8
@@ -492,6 +492,7 @@ Popover {
 
             // ---- What is on --------------------------------------------------
             Section {
+                visible: Hyperion.configured
                 ColumnLayout {
                     anchors.fill: parent
                     spacing: 10

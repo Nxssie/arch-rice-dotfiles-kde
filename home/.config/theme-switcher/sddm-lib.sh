@@ -162,7 +162,6 @@ sddm_regen_all() {
 # wallpaper leaves no previous theme's image behind.
 sddm_apply_live() {
     mkdir -p "$SDDM_LIVE_DIR" || return 1
-    chmod 755 "$SDDM_STATE_DIR" "$SDDM_LIVE_DIR" 2>/dev/null || true
     rm -f "$SDDM_LIVE_DIR"/background.png "$SDDM_LIVE_DIR"/background.jpg "$SDDM_LIVE_DIR"/background.jpeg
 
     _live_bg=""

@@ -90,7 +90,7 @@ Singleton {
     Process {
         id: watcher
         command: [root.bin, "watch"]
-        running: true
+        running: LocalTools.has("nothing-ear")
         stdout: SplitParser {
             onRead: line => {
                 try {

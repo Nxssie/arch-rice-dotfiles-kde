@@ -44,10 +44,12 @@ Singleton {
     readonly property string check: "\uf00c"
     readonly property string chevron: "\uf054"
     readonly property string plug: "\uf1e6"
+    readonly property string mouse: "\uf87c"   // nf-md-mouse (Nerd Fonts v2 MDI)
     readonly property string play: "\uf04b"
     readonly property string pause: "\uf04c"
     readonly property string next: "\uf051"
     readonly property string previous: "\uf048"
+    readonly property string music: "\uf001"
     readonly property string bluetooth: "\uf293"
     readonly property string close: "\uf00d"
     readonly property string trash: "\uf1f8"
@@ -66,6 +68,15 @@ Singleton {
     readonly property string code: "\ue7a3"
     readonly property string rocket: "\uf135"
     readonly property string clock: "\uf017"
+    readonly property string smile: "\uf118"
+    readonly property string hand: "\uf256"
+    readonly property string paw: "\uf1b0"
+    readonly property string cutlery: "\uf0f5"
+    readonly property string plane: "\uf072"
+    readonly property string football: "\uf1e3"
+    readonly property string bulb: "\uf0eb"
+    readonly property string heart: "\uf004"
+    readonly property string flag: "\uf024"
     readonly property string info: "\uf05a"
 
     readonly property var batterySteps: ["\uf244", "\uf243", "\uf242", "\uf241", "\uf240"]

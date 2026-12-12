@@ -4,9 +4,10 @@ import Quickshell
 import Quickshell.Bluetooth
 import Quickshell.Io
 
-// theseus (desktop): wired network, no Wi-Fi card. The panel answers "what
-// is this machine talking to": the cable, the VPN, and Bluetooth devices.
-// There is no Wi-Fi list in this desktop variant.
+// The panel answers "what is this machine talking to": the cable, Wi-Fi
+// (only where there is a Wi-Fi card: the T480, not theseus), the VPN, and
+// Bluetooth devices. On a Wi-Fi machine the Ethernet row shows only while a
+// cable is connected.
 Popover {
     id: network
     required property var shellState
@@ -30,14 +31,41 @@ Popover {
     // First ethernet device as nmcli sees it: { device, state, connection, ip, speed }.
     property var wired: null
 
+    // Secured network waiting for its password (inline prompt).
+    property var pendingNetwork: null
+
+    Connections {
+        target: network.shellState
+        function onNetworkPasswordRetryChanged() {
+            const retry = network.shellState.networkPasswordRetry;
+            if (!retry) return;
+            network.pendingNetwork = retry;
+            Qt.callLater(passwordField.forceActiveFocus);
+        }
+    }
+
+    function activate(item) {
+        if (item.active) {
+            shellState.disconnectNetwork(item);
+            return;
+        }
+        if (item.secure && !item.saved) {
+            pendingNetwork = item;
+            Qt.callLater(passwordField.forceActiveFocus);
+            return;
+        }
+        shellState.connectNetwork(item, "");
+    }
+
     cardWidth: 420
     cardHeight: Math.ceil(column.implicitHeight + 36)
 
     onOpened: {
-        // Still needed for the VPN list; the Wi-Fi half of the scan finds
-        // no radio on this machine and returns at once.
+        pendingNetwork = null;
+        // VPN list and, where there is a radio, the Wi-Fi scan.
         shellState.refreshNetworks();
         wiredProcess.running = true;
+        peripheralsProcess.running = LocalTools.has("peripheral-battery");
         // Pairing needs discovery, so the scan starts with the panel and
         // stops with it rather than running as a background habit.
         if (adapter && adapter.enabled) adapter.discovering = true;
@@ -69,6 +97,14 @@ Popover {
         shellState.connectNord(country);
     }
 
+    // Read the peripheral batteries once up front, so the first open after a
+    // shell (re)load already has the Devices section instead of growing into
+    // it. One drawer per screen: only the screen that shows panels reads, so
+    // four headsetcontrol calls do not race for the same receiver.
+    Component.onCompleted: if (presenting) peripheralsProcess.running = LocalTools.has("peripheral-battery")
+    onPresentingChanged: if (presenting && peripherals.length === 0)
+        peripheralsProcess.running = LocalTools.has("peripheral-battery")
+
     Process {
         id: wiredProcess
         command: ["sh", "-c",
@@ -90,6 +126,42 @@ Popover {
                 } : null;
             }
         }
+    }
+
+    // Wireless desk peripherals on their own USB receivers (not Bluetooth):
+    // Razer mouse and HyperX headset, from peripheral-battery.
+    // [{ kind, name, percent, charging }]; percent -1 = off/asleep.
+    property var peripherals: []
+
+    Process {
+        id: peripheralsProcess
+        command: ["sh", "-c", "\"$HOME/.local/bin/peripheral-battery\""]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                network.peripherals = text.trim().split("\n")
+                    .map(line => line.split("\t"))
+                    .filter(fields => fields.length >= 4)
+                    .map(fields => ({
+                        "kind": fields[0],
+                        "name": fields[1].replace(/^(Razer|HyperX) /, ""),
+                        "percent": parseInt(fields[2]),
+                        "charging": fields[3] === "1"
+                    }));
+            }
+        }
+    }
+
+    function peripheralDetail(item) {
+        if (item.percent < 0) return item.kind === "mouse" ? "Asleep" : "Off";
+        return item.percent + "%" + (item.charging ? " · charging" : "");
+    }
+
+    function peripheralColor(item) {
+        if (item.percent < 0) return Theme.textDim;
+        if (item.charging) return Theme.accentText;
+        if (item.percent <= 10) return Theme.critical;
+        if (item.percent <= 30) return Theme.warn;
+        return Theme.accentText;
     }
 
     readonly property bool wiredUp: wired !== null && wired.state === "connected"
@@ -174,6 +246,7 @@ Popover {
         Rectangle {
             Layout.fillWidth: true
             Layout.preferredHeight: wiredRow.implicitHeight + 12
+            visible: !network.shellState.hasWifi || network.wiredUp
             radius: Theme.radiusPlatter
             color: Theme.platter
 
@@ -223,6 +296,169 @@ Popover {
                         font.family: Theme.fontSans; font.pixelSize: Theme.fontLabel; font.weight: Font.Medium
                     }
                 }
+            }
+        }
+
+
+        // ---- Wi-Fi (machines with a radio) ---------------------------------
+        PanelHeader {
+            Layout.fillWidth: true
+            Layout.topMargin: 6
+            visible: network.shellState.hasWifi
+            glyph: network.shellState.wifiEnabled ? Icons.wifi : Icons.wifiOff
+            glyphActive: network.shellState.wifiEnabled
+            label: "WI-FI"
+
+            Rectangle {
+                implicitWidth: 40; implicitHeight: 22
+                radius: 11
+                color: network.shellState.wifiEnabled ? Theme.accent : Theme.veil
+                Behavior on color { enabled: !Theme.switching; ColorAnimation { duration: Theme.durationEffects } }
+                Rectangle {
+                    width: 18; height: 18; radius: 9
+                    y: 2
+                    x: network.shellState.wifiEnabled ? parent.width - width - 2 : 2
+                    color: Theme.switchKnob
+                    Behavior on x {
+                        NumberAnimation {
+                            duration: Theme.durationEffects
+                            easing.type: Easing.Bezier
+                            easing.bezierCurve: Theme.curveSpatial
+                        }
+                    }
+                }
+                StateLayer { onClicked: network.shellState.toggleWifi() }
+            }
+        }
+
+        // Password prompt, inline, only for a secured network we don't know.
+        Rectangle {
+            Layout.fillWidth: true
+            Layout.preferredHeight: 52
+            visible: network.shellState.hasWifi && network.pendingNetwork !== null
+            radius: Theme.radiusPlatter
+            color: Theme.platter
+            border.width: passwordField.activeFocus ? 1 : 0
+            border.color: Theme.accent
+            Text {
+                id: passwordGlyph
+                anchors { left: parent.left; leftMargin: 13; verticalCenter: parent.verticalCenter }
+                text: Icons.lock
+                font.family: Theme.fontIcon; font.pixelSize: 15
+                color: Theme.alpha(Theme.accent, 0.85)
+            }
+            TextInput {
+                id: passwordField
+                anchors {
+                    left: passwordGlyph.right; leftMargin: 11
+                    right: parent.right; rightMargin: 13
+                    verticalCenter: parent.verticalCenter
+                }
+                height: parent.height
+                verticalAlignment: TextInput.AlignVCenter
+                color: Theme.text
+                echoMode: TextInput.Password
+                passwordCharacter: "•"
+                font.family: Theme.fontMono; font.pixelSize: Theme.fontTitle
+                clip: true
+                Keys.onEscapePressed: network.pendingNetwork = null
+                onAccepted: {
+                    network.shellState.connectNetwork(network.pendingNetwork, text);
+                    text = "";
+                    network.pendingNetwork = null;
+                }
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: !passwordField.text
+                    text: network.pendingNetwork ? "Password for " + network.pendingNetwork.ssid : ""
+                    color: Theme.textFaint
+                    font: passwordField.font
+                    elide: Text.ElideRight
+                    width: passwordField.width
+                }
+            }
+        }
+
+        // One shared surface; the rows are state, not more boxes. Five rows
+        // tall at most, the rest scrolls.
+        Rectangle {
+            Layout.fillWidth: true
+            Layout.preferredHeight: network.shellState.networkList.length > 0
+                ? Math.min(wifiList.contentHeight, 5 * 54 + 4 * 2) + 12 : 64
+            visible: network.shellState.hasWifi
+            radius: Theme.radiusPlatter
+            color: Theme.platter
+
+            ListView {
+                id: wifiList
+                anchors { fill: parent; margins: 6 }
+                clip: true
+                spacing: 2
+                visible: network.shellState.networkList.length > 0
+                model: network.shellState.networkList
+
+                delegate: Rectangle {
+                    id: wifiRow
+                    required property var modelData
+                    width: ListView.view.width
+                    height: 54
+                    radius: Theme.radiusMedium
+                    color: "transparent"
+
+                    Rectangle {
+                        id: wifiChip
+                        anchors { left: parent.left; leftMargin: 8; verticalCenter: parent.verticalCenter }
+                        width: 34; height: 34; radius: 17
+                        color: wifiRow.modelData.active ? Theme.accent : Theme.veil
+                        opacity: wifiRow.modelData.inRange || wifiRow.modelData.active ? 1 : 0.5
+                        WifiGlyph {
+                            anchors.centerIn: parent
+                            anchors.verticalCenterOffset: -1
+                            size: 18
+                            signal: wifiRow.modelData.inRange ? Math.max(1, wifiRow.modelData.signal) : 0
+                            color: wifiRow.modelData.active ? Theme.base : Theme.text
+                        }
+                    }
+                    Column {
+                        anchors {
+                            left: wifiChip.right; leftMargin: 12
+                            right: wifiLock.left; rightMargin: 10
+                            verticalCenter: parent.verticalCenter
+                        }
+                        spacing: 1
+                        Text {
+                            width: parent.width
+                            text: wifiRow.modelData.ssid
+                            color: Theme.text
+                            elide: Text.ElideRight
+                            font.family: Theme.fontSans; font.pixelSize: Theme.fontTitle; font.weight: Font.DemiBold
+                        }
+                        Text {
+                            text: wifiRow.modelData.active ? "Connected"
+                                : !wifiRow.modelData.inRange ? "Saved · out of range"
+                                : wifiRow.modelData.saved ? "Saved" : "Not saved"
+                            color: wifiRow.modelData.active ? Theme.accentText : Theme.textDim
+                            font.family: Theme.fontSans; font.pixelSize: Theme.fontLabel; font.weight: Font.Medium
+                        }
+                    }
+                    Text {
+                        id: wifiLock
+                        anchors { right: parent.right; rightMargin: 14; verticalCenter: parent.verticalCenter }
+                        visible: wifiRow.modelData.secure
+                        text: Icons.lock
+                        color: Theme.textFaint
+                        font.family: Theme.fontIcon; font.pixelSize: 11
+                    }
+                    StateLayer { onClicked: network.activate(wifiRow.modelData) }
+                }
+            }
+
+            Text {
+                anchors.centerIn: parent
+                visible: network.shellState.networkList.length === 0
+                text: network.shellState.wifiEnabled ? "Looking for networks…" : "Wi-Fi is off"
+                color: Theme.textDim
+                font.family: Theme.fontSans; font.pixelSize: Theme.fontLabel
             }
         }
 
@@ -409,6 +645,85 @@ Popover {
                         text: "Loading countries…"
                         color: Theme.textFaint
                         font.family: Theme.fontSans; font.pixelSize: Theme.fontLabel
+                    }
+                }
+            }
+        }
+
+        // ---- Devices: own receivers, so they are not in the Bluetooth list --
+        PanelHeader {
+            Layout.fillWidth: true
+            Layout.topMargin: 6
+            visible: network.peripherals.length > 0
+            glyph: Icons.mouse
+            glyphActive: network.peripherals.some(item => item.percent >= 0)
+            label: "DEVICES"
+        }
+
+        Rectangle {
+            Layout.fillWidth: true
+            Layout.preferredHeight: peripheralList.implicitHeight + 12
+            visible: network.peripherals.length > 0
+            radius: Theme.radiusPlatter
+            color: Theme.platter
+
+            ColumnLayout {
+                id: peripheralList
+                anchors { fill: parent; margins: 6 }
+                spacing: 2
+
+                Repeater {
+                    model: network.peripherals
+                    Item {
+                        id: peripheral
+                        required property var modelData
+                        readonly property bool awake: modelData.percent >= 0
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 50
+
+                        Rectangle {
+                            id: peripheralChip
+                            anchors { left: parent.left; leftMargin: 8; verticalCenter: parent.verticalCenter }
+                            width: 34; height: 34; radius: 17
+                            color: peripheral.awake ? Theme.accent : Theme.veil
+                            Text {
+                                anchors.centerIn: parent
+                                text: peripheral.modelData.kind === "headset" ? Icons.headphones : Icons.mouse
+                                color: peripheral.awake ? Theme.base : Theme.text
+                                font.family: Theme.fontIcon
+                                font.pixelSize: peripheral.modelData.kind === "headset" ? 14 : 16
+                            }
+                        }
+                        Column {
+                            anchors {
+                                left: peripheralChip.right; leftMargin: 12
+                                right: peripheralBattery.left; rightMargin: 12
+                                verticalCenter: parent.verticalCenter
+                            }
+                            spacing: 1
+                            Text {
+                                width: parent.width
+                                text: peripheral.modelData.name
+                                color: Theme.text
+                                elide: Text.ElideRight
+                                font.family: Theme.fontSans; font.pixelSize: Theme.fontTitle; font.weight: Font.DemiBold
+                            }
+                            Text {
+                                width: parent.width
+                                text: network.peripheralDetail(peripheral.modelData)
+                                color: network.peripheralColor(peripheral.modelData)
+                                elide: Text.ElideRight
+                                font.family: Theme.fontSans; font.pixelSize: Theme.fontLabel; font.weight: Font.Medium
+                            }
+                        }
+                        Text {
+                            id: peripheralBattery
+                            anchors { right: parent.right; rightMargin: 13; verticalCenter: parent.verticalCenter }
+                            visible: peripheral.awake
+                            text: Icons.battery(Math.max(0, peripheral.modelData.percent))
+                            color: network.peripheralColor(peripheral.modelData)
+                            font.family: Theme.fontIcon; font.pixelSize: 16
+                        }
                     }
                 }
             }

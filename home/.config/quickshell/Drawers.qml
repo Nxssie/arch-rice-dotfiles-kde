@@ -125,7 +125,7 @@ PanelWindow {
     anchors { top: true; bottom: true; left: true; right: true }
     WlrLayershell.layer: WlrLayer.Top
     WlrLayershell.namespace: "hyperion-shell"
-    WlrLayershell.keyboardFocus: drawer.showingPanel
+    WlrLayershell.keyboardFocus: drawer.showingPanel && !emojiOverlay.active
         ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
 
     // With a panel open the whole surface takes input, so clicking anywhere
@@ -268,6 +268,33 @@ PanelWindow {
     Launcher {
         shell: drawer.shell
         presenting: drawer.isPanelScreen
+    }
+
+    // Keep the existing surface in tiled apps: destroying a separate layer
+    // can redirect keyboard focus to the tile under the mouse on dismissal.
+    Loader {
+        anchors.fill: parent
+        active: drawer.shell.emojiOpen && drawer.isPanelScreen && !drawer.shell.emojiOverlay
+        sourceComponent: EmojiPicker { shell: drawer.shell }
+    }
+
+    // Fullscreen apps hide the bar's Top layer. Only then create an overlay.
+    Loader {
+        id: emojiOverlay
+        active: drawer.shell.emojiOpen && drawer.isPanelScreen && drawer.shell.emojiOverlay
+        sourceComponent: PanelWindow {
+            screen: drawer.screen
+            anchors { top: true; bottom: true; left: true; right: true }
+            color: "transparent"
+            exclusionMode: ExclusionMode.Ignore
+            WlrLayershell.namespace: "emoji-picker"
+            WlrLayershell.layer: WlrLayer.Overlay
+            WlrLayershell.keyboardFocus: WlrKeyboardFocus.Exclusive
+            EmojiPicker {
+                anchors.fill: parent
+                shell: drawer.shell
+            }
+        }
     }
 
     ThemeCarousel {

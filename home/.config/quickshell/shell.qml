@@ -3,6 +3,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Wayland
 import Quickshell.Io
+import Quickshell.Wayland
 
 // Orchestration only. The bar is per-screen; transient surfaces (panels,
 // launcher, toasts, OSD) exist once and present on a single screen: panels,
@@ -14,6 +15,11 @@ Scope {
 
     property bool launcherOpen: false
     property string launcherMode: "applications"
+    property bool emojiOpen: false
+    property bool emojiOverlay: false
+    property point emojiOrigin: Qt.point(-1, -1)
+    property string emojiTarget: ""
+    readonly property alias emojiStore: emojiData
     property bool notificationsOpen: false
     property bool sessionOpen: false
     property bool shortcutsOpen: false
@@ -83,11 +89,11 @@ Scope {
     // drawer's input mask behind — which is exactly what happened when the AI
     // panel was added and clicks stopped reaching it.
     readonly property var panelFlags: [
-        "launcherOpen", "notificationsOpen", "sessionOpen", "shortcutsOpen", "calendarOpen",
+        "launcherOpen", "emojiOpen", "notificationsOpen", "sessionOpen", "shortcutsOpen", "calendarOpen",
         "networkOpen", "systemOpen", "levelsOpen", "aiOpen", "localModelOpen", "containersOpen", "batteryOpen", "settingsOpen", "themeCarouselOpen"
     ]
 
-    readonly property bool anyPanelOpen: launcherOpen || notificationsOpen
+    readonly property bool anyPanelOpen: launcherOpen || emojiOpen || notificationsOpen
         || sessionOpen || shortcutsOpen || calendarOpen || networkOpen || systemOpen
         || levelsOpen || aiOpen || localModelOpen || containersOpen || batteryOpen || settingsOpen || themeCarouselOpen
 
@@ -134,6 +140,13 @@ Scope {
     function toggleLauncher() { showLauncher("applications"); }
     function toggleClipboard() { showLauncher("clipboard"); }
     function toggleCalculator() { showLauncher("calculator"); }
+
+    function toggleEmoji(x, y, address) {
+        emojiOrigin = Qt.point(x, y);
+        emojiTarget = address;
+        emojiOverlay = !!ToplevelManager.activeToplevel?.fullscreen;
+        show("emojiOpen");
+    }
 
     function toggleThemePicker() { show("themeCarouselOpen"); }
 
@@ -182,6 +195,12 @@ Scope {
         function launcher(): void { root.toggleLauncher(); }
         function clipboard(): void { root.toggleClipboard(); }
         function calculator(): void { root.toggleCalculator(); }
+        function emojiAt(x: int, y: int, address: string): void { root.toggleEmoji(x, y, address); }
+        function emoji(): void {
+            // KDE: no window address to paste into (emoji-insert is
+            // Hyprland-only), so the picker copies to the clipboard.
+            root.toggleEmoji(-1, -1, "");
+        }
         function localModel(): void { root.toggleLocalModel(); }
         function containers(): void { root.toggleContainers(); }
         function batteries(): void { root.toggleBattery(); }
@@ -218,6 +237,7 @@ Scope {
         onLoadFailed: root.launchHistory = ({})
     }
 
+    EmojiStore { id: emojiData }
     ShellState { id: sharedState }
 
     Variants {

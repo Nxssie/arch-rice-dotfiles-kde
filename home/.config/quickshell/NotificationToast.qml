@@ -1,5 +1,6 @@
 import QtQuick
 import Quickshell
+import Quickshell.Widgets
 import Quickshell.Services.Notifications
 
 // Toast stack: the newest notification lands in the corner and older ones
@@ -167,18 +168,35 @@ Item {
                             width: parent.width
                             height: 18
                             spacing: 8
-                            Text {
-                                width: 14
+                            // App icon (same lookup as the centre); the bell
+                            // only when the sender has none, "!" when critical.
+                            Item {
+                                id: toastIcon
+                                readonly property string path: toast.critical ? ""
+                                    : NotificationIcons.iconFor(toast.notification)
+                                width: 16
                                 height: parent.height
-                                verticalAlignment: Text.AlignVCenter
-                                text: toast.critical ? "!" : Icons.bell
-                                font.family: toast.critical ? Theme.fontMono : Theme.fontIcon
-                                font.pixelSize: 11
-                                font.weight: Font.DemiBold
-                                color: toast.critical ? Theme.critical : Theme.alpha(Theme.accent, 0.8)
+                                IconImage {
+                                    id: toastIconImage
+                                    anchors.centerIn: parent
+                                    implicitSize: 16
+                                    visible: toastIcon.path !== "" && status !== Image.Error
+                                    source: toastIcon.path
+                                }
+                                Text {
+                                    anchors.fill: parent
+                                    visible: !toastIconImage.visible
+                                    horizontalAlignment: Text.AlignHCenter
+                                    verticalAlignment: Text.AlignVCenter
+                                    text: toast.critical ? "!" : Icons.bell
+                                    font.family: toast.critical ? Theme.fontMono : Theme.fontIcon
+                                    font.pixelSize: 11
+                                    font.weight: Font.DemiBold
+                                    color: toast.critical ? Theme.critical : Theme.alpha(Theme.accent, 0.8)
+                                }
                             }
                             Text {
-                                width: parent.width - 14 - closeButton.width - 16
+                                width: parent.width - toastIcon.width - closeButton.width - 16
                                 height: parent.height
                                 verticalAlignment: Text.AlignVCenter
                                 text: toast.notification ? (toast.notification.appName || "Notification") : ""

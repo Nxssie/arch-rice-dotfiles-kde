@@ -283,6 +283,7 @@ Popover {
                         Layout.fillWidth: true
                         value: levels.shellState.volumePercent
                         muted: levels.shellState.volumeMuted
+                        node: levels.open ? levels.sink : null
                         onMoved: value => levels.shellState.setVolume(value)
                     }
                 }
@@ -519,6 +520,7 @@ Popover {
                         Layout.fillWidth: true
                         value: levels.sourcePercent
                         muted: levels.sourceMuted
+                        node: levels.open ? levels.source : null
                         onMoved: value => {
                             if (levels.source && levels.source.audio)
                                 levels.source.audio.volume = value / 100;
@@ -585,6 +587,44 @@ Popover {
                                 levels.inputPickerOpen = false;
                             }
                         }
+                    }
+                }
+            }
+        }
+
+        // ---- Screen brightness (laptop panel only) ----
+        Tile {
+            Layout.fillWidth: true
+            Layout.preferredHeight: 76
+            visible: levels.shellState.hasBacklight
+            RowLayout {
+                anchors.fill: parent
+                anchors.leftMargin: 14
+                anchors.rightMargin: 14
+                spacing: 12
+                Rectangle {
+                    Layout.preferredWidth: 40
+                    Layout.preferredHeight: 40
+                    radius: 20
+                    color: Theme.accent
+                    Text {
+                        anchors.centerIn: parent
+                        text: Icons.brightness
+                        color: Theme.base
+                        font.family: Theme.fontIcon; font.pixelSize: 16
+                    }
+                }
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 8
+                    LevelHeading {
+                        name: "Brightness"
+                        percent: levels.shellState.brightnessPercent
+                    }
+                    Fader {
+                        Layout.fillWidth: true
+                        value: levels.shellState.brightnessPercent
+                        onMoved: value => levels.shellState.setBrightness(value)
                     }
                 }
             }
@@ -706,6 +746,7 @@ Popover {
                                     Layout.fillWidth: true
                                     value: stream.percent
                                     muted: stream.muted
+                                    node: levels.open && !stream.feedback ? stream.modelData : null
                                     onMoved: value => stream.apply(value)
                                 }
                             }

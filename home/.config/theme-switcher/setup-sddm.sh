@@ -68,6 +68,11 @@ as_sddm() {
     fi
 }
 
+if ! id sddm >/dev/null 2>&1 || ! command -v setfacl >/dev/null || ! command -v sddm-greeter-qt6 >/dev/null; then
+    echo "Install the current Arch sddm and acl packages before setting up the login theme." >&2
+    exit 1
+fi
+
 echo "==> Wiring SDDM greeter to theme-switcher (user: $INVOKER)"
 
 # 1. Make sure the live config exists before anything points at it: regenerate
@@ -81,16 +86,18 @@ if [ ! -f "$LIVE_DIR/theme.conf" ]; then
     as_user "$TS_DIR/sddm-lib.sh" live "$CURRENT"
 fi
 
-# The greeter (user sddm) must be able to reach files under the 700 $HOME.
-echo "==> Granting sddm user directory traversal (not listing) on $INVOKER_HOME"
-if command -v setfacl >/dev/null 2>&1; then
-    setfacl -m u:sddm:x "$INVOKER_HOME"
-else
-    echo "    setfacl not found; falling back to chmod o+x (traverse, no listing)"
-    chmod o+x "$INVOKER_HOME"
+# An existing ~/.config may be private even if the home ACL permits
+# traversal. Grant only the missing search permissions to the greeter.
+for dir in "$INVOKER_HOME" "$INVOKER_HOME/.config" "$TS_DIR" "$TS_DIR/sddm" "$LIVE_DIR"; do
+    if ! as_sddm test -x "$dir"; then
+        echo "==> Granting sddm directory traversal on $dir"
+        as_user setfacl -m u:sddm:x "$dir"
+    fi
+done
+if ! as_sddm test -r "$LIVE_DIR/theme.conf"; then
+    echo "Cannot read $LIVE_DIR/theme.conf as sddm. Check the home ACLs." >&2
+    exit 1
 fi
-chmod 755 "$TS_DIR" "$TS_DIR/sddm" "$LIVE_DIR"
-chmod 644 "$LIVE_DIR"/theme.conf "$LIVE_DIR"/background.* 2>/dev/null || true
 
 # 2. Install the greeter theme: QML, metadata and images from
 #    sddm-configs/, and theme.conf as a symlink into

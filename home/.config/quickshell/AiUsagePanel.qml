@@ -21,7 +21,8 @@ Popover {
     // soon as any provider reports a month, so tiles stay the same shape.
     readonly property bool anyMonthly: orderedProviders.some(p => !!windowFor(p, "monthly"))
 
-    readonly property int columns: 6
+    // One row: widen past six columns when an extra provider shows up.
+    readonly property int columns: Math.max(6, orderedProviders.length)
     readonly property int tileSpacing: 10
     readonly property int ringSize: 112
 
@@ -30,7 +31,7 @@ Popover {
 
     open: shell.aiOpen
     centred: true
-    cardWidth: Math.min(1140, Math.max(0, width - border * 2))
+    cardWidth: Math.min(190 * columns, Math.max(0, width - border * 2))
     cardHeight: Math.min(naturalHeight, Math.max(0, height - barHeight - border * 2))
     onOpened: {
         now = Date.now();

@@ -321,10 +321,11 @@ Item {
             anchors.verticalCenterOffset: -1
             spacing: 8
             height: 34
-            // Mail: always present; the accent dot marks a pending Thunderbird
+            // Optional mail shortcut; the accent dot marks a pending Thunderbird
             // notification. Click opens mail (or hides it when nothing is pending).
             MouseArea {
                 id: mailItem
+                visible: LocalTools.has("mail-toggle")
                 readonly property int pending: panel.shellState.mailNotifications.length
                 width: 20; height: 34; hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor
@@ -333,7 +334,7 @@ Item {
                     anchors.centerIn: parent
                     implicitSize: 16
                     // Absolute path: the icon theme lookup misses hicolor app icons here.
-                    source: "file:///usr/share/icons/hicolor/32x32/apps/org.mozilla.Thunderbird.png"
+                    source: mailItem.visible ? "file:///usr/share/icons/hicolor/32x32/apps/org.mozilla.Thunderbird.png" : ""
                     opacity: mailItem.containsMouse || mailItem.pending > 0 ? 1 : 0.75
                     Behavior on opacity { NumberAnimation { duration: Theme.motionMicro } }
                 }
@@ -386,8 +387,10 @@ Item {
             // Left: system, workspaces, focused window
             // The start button: opens the app launcher (same as its keybind).
             // Pending package updates (repo + AUR) ride on it as a numbered
-            // badge, only when there is something to install. Right-click
-            // opens a terminal running yay; with nothing pending it re-checks.
+            // badge, only once an update is due (7 days since the last full
+            // upgrade, or action-required Arch news). Right-click opens a
+            // terminal listing official updates, or update-guard where installed, even
+            // before then; with nothing pending it re-checks.
             IconButton {
                 id: distroButton
                 Layout.alignment: Qt.AlignVCenter
@@ -400,7 +403,8 @@ Item {
                     ? panel.shellState.runUpdates() : panel.shellState.refreshUpdates()
 
                 Rectangle {
-                    visible: panel.shellState.updatesTotal > 0 || panel.shellState.updating
+                    visible: (panel.shellState.updatesDue && panel.shellState.updatesTotal > 0)
+                             || panel.shellState.updating
                     height: 17
                     width: Math.max(17, updatesCount.implicitWidth + 8)
                     radius: 8.5
@@ -538,7 +542,7 @@ Item {
                 // Hidden in compact mode (narrow/vertical screens).
                 Cluster {
                     id: aiCluster
-                    visible: !panel.compact
+                    visible: !panel.compact && Hyperion.configured
                     active: panel.shell.aiOpen
                     onTriggered: panel.shell.fromScreen(panel.screenName).toggleAi()
                     // The two plans that matter, by their own marks: each
@@ -594,7 +598,8 @@ Item {
                 // loads, green while it holds the GPU.
                 Cluster {
                     id: localModelCluster
-                    visible: false  // no local model on this machine (yet)
+                    // Only where the local model's units exist (theseus).
+                    visible: !panel.compact && panel.shellState.hasLocalModel
                     active: panel.shell.localModelOpen
                     onTriggered: panel.shell.fromScreen(panel.screenName).toggleLocalModel()
                     Item {
@@ -704,22 +709,27 @@ Item {
                     }
                 }
 
-                // Resource meters: CPU, RAM, GPU as three slim bars, no
-                // numbers. Dim at rest, amber from 70 %, red from 90 %.
+                // Resource meters: CPU, RAM (and GPU where there is an NVIDIA
+                // card) as slim bars, no numbers. Dim at rest, amber from
+                // 70 %, red from 90 %. On a laptop the battery joins the same
+                // block: both open the System panel.
                 Cluster {
                     id: resourcesCluster
                     visible: !panel.compact
                     active: panel.shell.systemOpen
                     onTriggered: panel.shell.fromScreen(panel.screenName).toggleSystem()
                     Item {
-                        implicitWidth: 34
+                        implicitWidth: meterRow.implicitWidth + 16
                         implicitHeight: 32
                         Row {
+                            id: meterRow
                             anchors.centerIn: parent
                             spacing: 3
                             Repeater {
-                                model: [panel.shellState.cpuPercent, panel.shellState.memoryPercent,
-                                        panel.shellState.gpuPercent]
+                                model: panel.shellState.hasGpu
+                                    ? [panel.shellState.cpuPercent, panel.shellState.memoryPercent,
+                                       panel.shellState.gpuPercent]
+                                    : [panel.shellState.cpuPercent, panel.shellState.memoryPercent]
                                 Rectangle {
                                     id: meter
                                     required property int modelData
@@ -738,6 +748,78 @@ Item {
                             }
                         }
                     }
+
+                    // Battery as a battery: outline, proportional fill, nub,
+                    // then the number. Red outline and number when low, green
+                    // fill with a bolt while charging, plug on AC.
+                    Item {
+                        id: batteryModule
+                        visible: panel.shellState.hasSystemBattery
+                        readonly property int level: panel.shellState.batteryPercent
+                        readonly property bool charging: panel.shellState.batteryCharging
+                        readonly property bool low: !charging && level >= 0 && level <= 15
+                        readonly property color fillTone: charging ? Theme.ok
+                            : level < 0 ? Theme.textFaint
+                            : level <= 15 ? Theme.critical
+                            : level <= 30 ? Theme.warn : Theme.accent
+                        implicitWidth: batteryRow.implicitWidth + 12
+                        implicitHeight: 32
+
+                        Row {
+                            id: batteryRow
+                            anchors.centerIn: parent
+                            spacing: 8
+
+                            Item {
+                                width: 29; height: 13
+                                anchors.verticalCenter: parent.verticalCenter
+                                Rectangle {
+                                    id: batteryBody
+                                    width: 26; height: 13
+                                    radius: 4
+                                    color: "transparent"
+                                    border.width: 1.5
+                                    border.color: batteryModule.low ? Theme.critical : Theme.textDim
+                                    Behavior on border.color { enabled: !Theme.switching; ColorAnimation { duration: Theme.durationEffects } }
+                                    Rectangle {
+                                        x: 3; y: 3
+                                        height: parent.height - 6
+                                        width: Math.max(batteryModule.level > 0 ? 2 : 0,
+                                            (parent.width - 6) * Math.max(0, batteryModule.level) / 100)
+                                        radius: 1.5
+                                        color: batteryModule.fillTone
+                                        Behavior on width { NumberAnimation { duration: Theme.durationEffects; easing.type: Easing.OutCubic } }
+                                        Behavior on color { enabled: !Theme.switching; ColorAnimation { duration: Theme.durationEffects } }
+                                    }
+                                    Text {
+                                        anchors.centerIn: parent
+                                        visible: batteryModule.charging || panel.shellState.acOnline
+                                        text: batteryModule.charging ? Icons.bolt : Icons.plug
+                                        color: Theme.white
+                                        style: Text.Outline
+                                        styleColor: Theme.alpha(Theme.black, 0.35)
+                                        font.family: Theme.fontIcon; font.pixelSize: 9
+                                    }
+                                }
+                                Rectangle {
+                                    anchors.left: batteryBody.right
+                                    anchors.leftMargin: 0.5
+                                    anchors.verticalCenter: batteryBody.verticalCenter
+                                    width: 2.5; height: 5
+                                    radius: 1
+                                    color: batteryBody.border.color
+                                }
+                            }
+
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: 22
+                                text: batteryModule.level >= 0 ? batteryModule.level : "--"
+                                color: batteryModule.low ? Theme.critical : Theme.text
+                                font.family: Theme.fontMono; font.pixelSize: Theme.fontLabel; font.weight: Font.DemiBold
+                            }
+                        }
+                    }
                 }
 
                 // Network: is there real Internet, per NetworkManager's
@@ -751,10 +833,23 @@ Item {
                     onTriggered: panel.shell.fromScreen(panel.screenName).toggleNetwork()
                     Item {
                         readonly property string state: panel.shellState.connectivity
+                        // On Wi-Fi with working Internet the glyph is the
+                        // signal meter (lit arcs = signal); otherwise the
+                        // connectivity glyph says what is wrong.
+                        readonly property bool showWifi: panel.shellState.hasWifi
+                            && panel.shellState.networkOnline && state === "full"
                         implicitWidth: 34
                         implicitHeight: 32
+                        WifiGlyph {
+                            anchors.centerIn: parent
+                            visible: parent.showWifi
+                            size: 20
+                            signal: panel.shellState.networkSignal
+                            online: true
+                        }
                         NetGlyph {
                             anchors.centerIn: parent
+                            visible: !parent.showWifi
                             size: 20
                             badge: parent.state === "none" ? "x"
                                 : parent.state === "limited" || parent.state === "portal" ? "!" : ""
@@ -799,6 +894,35 @@ Item {
                             anchors.fill: parent
                             acceptedButtons: Qt.NoButton
                             onWheel: wheel => panel.shellState.adjustVolume(wheel.angleDelta.y > 0 ? "up" : "down")
+                        }
+                    }
+                    // Screen brightness, only with a backlight (laptop panel):
+                    // a sun that grows and fills, the number, scroll to adjust.
+                    Item {
+                        visible: panel.shellState.hasBacklight
+                        implicitWidth: brightnessRow.implicitWidth + 16
+                        implicitHeight: 32
+                        Row {
+                            id: brightnessRow
+                            anchors.centerIn: parent
+                            spacing: 6
+                            SunGlyph {
+                                anchors.verticalCenter: parent.verticalCenter
+                                size: 18
+                                percent: panel.shellState.brightnessPercent
+                            }
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: 22
+                                text: panel.shellState.brightnessPercent
+                                color: Theme.text
+                                font.family: Theme.fontMono; font.pixelSize: Theme.fontLabel; font.weight: Font.DemiBold
+                            }
+                        }
+                        MouseArea {
+                            anchors.fill: parent
+                            acceptedButtons: Qt.NoButton
+                            onWheel: wheel => panel.shellState.adjustBrightness(wheel.angleDelta.y > 0 ? "up" : "down")
                         }
                     }
                 }

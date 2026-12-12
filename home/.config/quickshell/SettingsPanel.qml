@@ -83,6 +83,7 @@ Popover {
             uniformCellWidths: true
 
             SettingsPlatter {
+                visible: LocalTools.has("cutout-cam-panel")
                 glyph: Icons.camera
                 title: "Cutout Cam"
                 subtitle: settings.camSubtitle
@@ -92,6 +93,7 @@ Popover {
                 onOpened: { settings.shell.closePanels(); Services.openCam(); }
             }
             SettingsPlatter {
+                visible: LocalTools.has("hex")
                 glyph: Icons.mic
                 title: "Dictation"
                 subtitle: Services.hexActive ? (Services.hexHotkey || "On") : "Off"
@@ -117,6 +119,7 @@ Popover {
                 onToggled: settings.shellState.setStayAwake(!settings.shellState.stayAwake)
             }
             SettingsPlatter {
+                Layout.columnSpan: LocalTools.has("cutout-cam-panel") === LocalTools.has("hex") ? 2 : 1
                 glyph: Icons.lock
                 title: "Auto-lock"
                 subtitle: settings.shellState.autoLock ? "After 5m idle" : "Off"
@@ -210,7 +213,7 @@ Popover {
                 Image {
                     id: face
                     anchors.fill: parent
-                    source: "file:///home/nxssie/.face"
+                    source: LocalTools.has("face") ? "file://" + Quickshell.env("HOME") + "/.face" : ""
                     fillMode: Image.PreserveAspectCrop
                     sourceSize: Qt.size(96, 96)
                     smooth: true; mipmap: true
@@ -236,6 +239,17 @@ Popover {
                     text: settings.hostName + (settings.upTime ? " · up " + settings.upTime : "")
                     color: Theme.textDim
                     font.family: Theme.fontSans; font.pixelSize: Theme.fontLabel; font.weight: Font.Medium
+                }
+            }
+            // The full settings window (stats, startup, DNS, system):
+            // the owner's control-center app (not included).
+            RoundToggle {
+                diameter: 32
+                visible: LocalTools.has("control-center")
+                glyph: Icons.gear
+                onClicked: {
+                    settings.shell.closePanels();
+                    Quickshell.execDetached([Quickshell.env("HOME") + "/.local/bin/control-center"]);
                 }
             }
             RoundToggle {

@@ -9,9 +9,7 @@
 # wallpaper (same as switch-theme.sh applies), so it reflects edits
 # immediately rather than a possibly stale checked-in copy.
 #
-# Test mode temporarily publishes the requested theme to sddm/live/ (which the
-# installed greeter theme follows), launches sddm-greeter --test-mode, and
-# restores the currently applied theme afterwards. Ctrl+C also restores.
+# Test mode uses a temporary copy and never changes the actual login theme.
 
 THEME_NAME="$1"
 SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
@@ -40,35 +38,17 @@ else
 fi
 
 if [ "${2:-}" = "--test" ]; then
-    ACTIVE=$(p=$(readlink -f "$HOME/.config/theme-switcher/current/kitty.conf" 2>/dev/null) &&
-             [ -f "$p" ] && basename "$(dirname "$p")")
-    [ "$ACTIVE" = "$THEME_NAME" ] && ACTIVE=""
-
-    PREVIEW_DIR=""
-    restore() {
-        [ -n "$ACTIVE" ] && sddm_apply_live "$ACTIVE" >/dev/null 2>&1
-        [ -n "$PREVIEW_DIR" ] && rm -rf "$PREVIEW_DIR"
-    }
-    trap restore INT TERM EXIT
-
-    if [ -n "$ACTIVE" ]; then
-        sddm_apply_live "$THEME_NAME" || exit 1
-    else
-        echo "  (could not determine the applied theme; sddm/live will keep this"
-        echo "   preview theme until the next switch-theme.sh run)"
-    fi
-
-    # Test the editable source rather than the installed system copy. The
-    # latter must remain root-owned so an unprivileged user cannot alter the
-    # login greeter; this disposable directory keeps previews root-free.
+    command -v sddm-greeter-qt6 >/dev/null || { echo "Install the sddm package for a preview." >&2; exit 1; }
     PREVIEW_DIR=$(mktemp -d "${XDG_RUNTIME_DIR:-/tmp}/hyperion-sddm-preview.XXXXXX") || exit 1
-    cp "$SCRIPT_DIR/sddm-configs/Main.qml" "$SCRIPT_DIR/sddm-configs/metadata.desktop" "$PREVIEW_DIR/"
-    ln -s "$SDDM_LIVE_DIR/theme.conf" "$PREVIEW_DIR/theme.conf"
-    [ -d "$SDDM_INSTALLED_DIR/images" ] && ln -s "$SDDM_INSTALLED_DIR/images" "$PREVIEW_DIR/images"
+    trap 'rm -rf "$PREVIEW_DIR"' EXIT
+    trap 'exit 1' INT TERM
+    cp "$SCRIPT_DIR/sddm-configs/Main.qml" "$SCRIPT_DIR/sddm-configs/metadata.desktop" "$PREVIEW_DIR/" || exit 1
+    sddm_conf "$THEME_NAME" "$WALL" > "$PREVIEW_DIR/theme.conf" || exit 1
+    ln -s "$SCRIPT_DIR/sddm-configs/images" "$PREVIEW_DIR/images" || exit 1
 
     echo
     echo "=== Launching source greeter test mode (Esc/Ctrl+C to exit) ==="
-    sddm-greeter --test-mode --theme "$PREVIEW_DIR"
+    sddm-greeter-qt6 --test-mode --theme "$PREVIEW_DIR"
 else
     echo
     echo "To see it rendered:            $0 $THEME_NAME --test"
