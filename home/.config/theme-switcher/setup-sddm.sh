@@ -74,7 +74,7 @@ echo "==> Wiring SDDM greeter to theme-switcher (user: $INVOKER)"
 #    for whichever theme is currently applied (kitty symlink is the source of
 #    truth, same as the quickshell Theme.qml).
 if [ ! -f "$LIVE_DIR/theme.conf" ]; then
-    CURRENT=$(as_user sh -c 'p=$(readlink -f "$HOME/.config/kitty/current-theme.conf" 2>/dev/null) &&
+    CURRENT=$(as_user sh -c 'p=$(readlink -f "$HOME/.config/theme-switcher/current/kitty.conf" 2>/dev/null) &&
                               [ -f "$p" ] && basename "$(dirname "$p")"' || true)
     CURRENT=${CURRENT:-RedDark}
     echo "==> Generating initial live SDDM config for '$CURRENT'"

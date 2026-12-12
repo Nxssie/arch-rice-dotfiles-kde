@@ -1,7 +1,7 @@
 //@ pragma UseQApplication
 import QtQuick
 import Quickshell
-import Quickshell.Hyprland
+import Quickshell.Wayland
 import Quickshell.Io
 
 // Orchestration only. The bar is per-screen; transient surfaces (panels,
@@ -16,12 +16,15 @@ Scope {
     property string launcherMode: "applications"
     property bool notificationsOpen: false
     property bool sessionOpen: false
+    property bool shortcutsOpen: false
     property bool calendarOpen: false
     property bool networkOpen: false
     property bool systemOpen: false
     property bool levelsOpen: false
     property bool aiOpen: false
     property bool localModelOpen: false
+    property bool containersOpen: false
+    property bool batteryOpen: false
     property bool settingsOpen: false
     // One-shot: the Audio panel opens with its earbuds drawer unfolded.
     property bool levelsExpand: false
@@ -47,14 +50,13 @@ Scope {
     readonly property real historyRetentionMs: 90 * 24 * 60 * 60 * 1000
 
     readonly property var focusedScreen: {
-        const monitor = Hyprland.focusedMonitor;
+        // KDE: no focused-monitor API; use the screen of the active window.
+        const name = DockState.activeOutput;
         const screens = Quickshell.screens;
         if (screens.length === 0) return null;
-        if (monitor) {
-            const match = screens.find(candidate => candidate.name === monitor.name);
-            if (match) return match;
-        }
-        return screens[0];
+        return screens.find(candidate => candidate.name === name)
+            || screens.find(candidate => candidate.name === "DP-2")
+            || screens[0];
     }
 
     // Toasts live on exactly one screen: the designated primary while it is
@@ -69,7 +71,7 @@ Scope {
         // back as DP-6 after one unplug -- which silently stranded toasts on
         // follow-focus with nothing in the logs to say why.
         const desk = screens.find(candidate =>
-            (candidate.model || "").includes("OZDSP27"));
+            candidate.name === "DP-2");
         if (desk) return desk.name;
         const focused = focusedScreen;
         if (focused) return focused.name;
@@ -81,13 +83,13 @@ Scope {
     // drawer's input mask behind — which is exactly what happened when the AI
     // panel was added and clicks stopped reaching it.
     readonly property var panelFlags: [
-        "launcherOpen", "notificationsOpen", "sessionOpen", "calendarOpen",
-        "networkOpen", "systemOpen", "levelsOpen", "aiOpen", "localModelOpen", "settingsOpen", "themeCarouselOpen"
+        "launcherOpen", "notificationsOpen", "sessionOpen", "shortcutsOpen", "calendarOpen",
+        "networkOpen", "systemOpen", "levelsOpen", "aiOpen", "localModelOpen", "containersOpen", "batteryOpen", "settingsOpen", "themeCarouselOpen"
     ]
 
     readonly property bool anyPanelOpen: launcherOpen || notificationsOpen
-        || sessionOpen || calendarOpen || networkOpen || systemOpen
-        || levelsOpen || aiOpen || localModelOpen || settingsOpen || themeCarouselOpen
+        || sessionOpen || shortcutsOpen || calendarOpen || networkOpen || systemOpen
+        || levelsOpen || aiOpen || localModelOpen || containersOpen || batteryOpen || settingsOpen || themeCarouselOpen
 
     function closePanels() {
         for (const flag of panelFlags) root[flag] = false;
@@ -96,7 +98,17 @@ Scope {
 
     // Where a panel opening right now would go. Read once on open, never
     // re-read while it is up.
+    // KDE: KWin gives no focused-monitor signal, so a click on a bar names
+    // its own screen here first; keyboard shortcuts fall back to focus.
+    property string pointerScreen: ""
+    function fromScreen(name) { pointerScreen = name || ""; return root; }
+
     function claimScreen() {
+        if (pointerScreen.length > 0) {
+            panelScreenName = pointerScreen;
+            pointerScreen = "";
+            return;
+        }
         const focused = root.focusedScreen;
         panelScreenName = focused ? focused.name : "";
     }
@@ -131,6 +143,8 @@ Scope {
     function toggleLevels() { show("levelsOpen"); }
     function toggleAi() { show("aiOpen"); }
     function toggleLocalModel() { show("localModelOpen"); }
+    function toggleContainers() { show("containersOpen"); }
+    function toggleBattery() { show("batteryOpen"); }
     function toggleSettings() { show("settingsOpen"); }
     function showEarbuds() {
         if (levelsOpen) { closePanels(); return; }
@@ -138,6 +152,7 @@ Scope {
         show("levelsOpen");
     }
     function toggleSession() { show("sessionOpen"); }
+    function toggleShortcuts() { show("shortcutsOpen"); }
     function toggleCalendar() { show("calendarOpen"); }
 
     // Weighted, not cumulative: every launch contributes a weight that halves
@@ -168,9 +183,12 @@ Scope {
         function clipboard(): void { root.toggleClipboard(); }
         function calculator(): void { root.toggleCalculator(); }
         function localModel(): void { root.toggleLocalModel(); }
+        function containers(): void { root.toggleContainers(); }
+        function batteries(): void { root.toggleBattery(); }
         function themePicker(): void { root.toggleThemePicker(); }
         function notifications(): void { root.toggleNotifications(); }
         function session(): void { root.toggleSession(); }
+        function shortcuts(): void { root.toggleShortcuts(); }
         function toggleCalendar(): void { root.toggleCalendar(); }
         function network(): void { root.toggleNetwork(); }
         function system(): void { root.toggleSystem(); }
@@ -186,7 +204,7 @@ Scope {
     // the explicit write path and still works.
     FileView {
         id: launchHistoryFile
-        path: "/home/sergio/.config/quickshell/launcher-history.json"
+        path: "/home/nxssie/.config/quickshell/launcher-history.json"
         printErrors: false // The file is created on the first application launch.
         blockWrites: true
         onLoaded: {
@@ -211,6 +229,11 @@ Scope {
             shell: root
             toastScreenName: root.toastScreenName
         }
+    }
+
+    Variants {
+        model: Quickshell.screens
+        Dock {}
     }
 
     Variants {

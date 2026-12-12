@@ -50,9 +50,12 @@ Singleton {
     readonly property string previous: "\uf048"
     readonly property string bluetooth: "\uf293"
     readonly property string close: "\uf00d"
+    readonly property string trash: "\uf1f8"
     readonly property string spinner: "\uf110"
     readonly property string speaker: "\uf028"
     readonly property string headphones: "\uf025"
+    readonly property string mouse: "󰍽"   // nf-md-mouse (U+F037D); the old \uf8cc is gone from Nerd Fonts v3
+    readonly property string gamepad: "\uf11b"
     readonly property string spark: "\uf0e7"
     readonly property string asterisk: "\uf069"
     readonly property string brain: "\uf5dc"

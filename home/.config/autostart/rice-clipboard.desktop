@@ -1,0 +1,4 @@
+[Desktop Entry]
+Type=Application
+Name=Rice clipboard history
+Exec=sh -c 'wl-paste --type text --watch /home/nxssie/.local/bin/cliphist-store-text & wl-paste --type image --watch cliphist store & exec wl-clip-persist --clipboard regular --selection-size-limit 67108864'

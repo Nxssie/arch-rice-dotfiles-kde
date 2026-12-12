@@ -1,93 +1,40 @@
-# For the AI agent helping someone install this desktop
+# For the AI agent working on this repo
 
-You are helping a person put this Hyprland + Quickshell desktop on **their**
-Arch Linux machine. The full guide (Spanish) is https://arch.perrocarril.com:
-read it first, especially «Paquetes», «Archivos y qué adaptar», «Hyprland» and
-«El estilo». Talk to the person in their language. This repo is a frozen
-snapshot of the owner's desktop ("theseus"); adapt it, don't expect updates.
+KDE Plasma (Wayland) port of GodGMN/arch-rice-dotfiles (Hyprland). `home/`
+mirrors `$HOME` and `install.sh --yes` symlinks it into place, so editing a
+file here changes the live desktop. Talk to the owner in Spanish.
 
-Ground rules: ask before every `sudo` command and before anything that
-overwrites their config; never delete their files; `install.sh` backs up
-whatever it replaces into `~/.dotfiles-backup/<date>/`.
+## Rules
 
-## Steps
+- Never restart `app-rice\x2dquickshell@autostart.service`: it kills every
+  app in its cgroup. Quickshell hot-reloads on save; that is enough.
+- kglobalaccel runs inside KWin (Plasma 6): it cannot be restarted. Bind a
+  global shortcut live with `~/.local/bin/rice-shortcuts bind <id>.desktop
+  Meta+X` (D-Bus `doRegister` + `setShortcutKeys` with SetPresent).
+- Apps launched from the shell go through `~/.local/bin/launch-here` (own
+  systemd scope in `app.slice`) so they survive a shell restart.
+- Spectacle screenshots do not show Quickshell overlays opened over IPC; ask
+  the owner to look instead of claiming a panel renders.
+- Runtime state inside linked dirs is gitignored (`launcher-history.json`,
+  `*.qsb`, `theme-switcher/current/`, `theme-switcher/sddm/live/`).
 
-1. **Look at their machine first.** `cat /etc/os-release`, `hyprctl version`
-   (Hyprland must be ≥ 0.57: the config is Lua), `pacman -Q quickshell`
-   (≥ 0.3), `hyprctl monitors all` (or `wlr-randr`), CPU and GPU
-   (`lscpu`, `lspci | grep -iE 'vga|3d'`), laptop or desktop
-   (`ls /sys/class/power_supply`), keyboard layout (`localectl`). Note what
-   they already have in `~/.config/hypr`, `~/.config/quickshell`,
-   `~/.config/nvim`, `~/.config/fcitx5`, `~/.tmux.conf`.
-2. **Packages.** Install the list in the guide's «Paquetes» section with
-   `pacman -S --needed` (show it, ask, then run). `awww` and some optional
-   ones may be AUR: use their AUR helper if they have one.
-3. **Dry run, then install.** `./install.sh` lists what it would write; go
-   over it with them, then `./install.sh --yes`. It rewrites `/home/sergio`
-   to their `$HOME` in the copied files and runs `fc-cache`.
-4. **Adapt `~/.config/hypr/hyprland.lua`:**
-   - Monitors: the top `hl.monitor(...)` lines and the whole
-     `if host == "theseus" ... else ... end` block are the owner's (serials
-     replaced by `<serial>`). Replace them with their monitors from step 1.
-     The `else` branch sets `GDK_SCALE=1.5` for any other host: drop it unless
-     they want it. Keep the four NVIDIA `hl.env` lines (inside that block)
-     only if they have an NVIDIA GPU.
-   - Workspace rules per monitor (the `hl.workspace_rule` lines that name
-     `desc:` monitors) and the monitor table at the top of
-     `~/.local/bin/hypr-scoped-workspace`: rewrite for their monitors, or
-     simplify to plain workspaces 1-10.
-   - `kb_layout = "es"`: their layout; `~/.local/bin/keyboard-toggle` also
-     hard-codes `keyboard-es`. No Japanese input? remove
-     `QT_IM_MODULE`/`XMODIFIERS`, the fcitx5 autostart and the Super+Space
-     bind.
-   - `LIBEI_SOCKET` (`xtest-eis-0`): owner-only service, remove the line.
-   - Owner-only autostart and binds, remove: discord, syncthing, enquadre,
-     xwayland-primary, mail-toggle (Super+Shift+M) and the Thunderbird
-     `special:mail` rules, dictation (F9, Ctrl+Space), Ctrl+Alt+V, and the
-     window rules for Discord, WoW, Steam and Cutout Cam. Keep both
-     `wl-paste --watch` lines and `wl-clip-persist`.
-5. **Quickshell parts tied to the owner's setup** (all fail gracefully; offer
-   to remove or adapt):
-   - `Hyperion.qml` (AI usage + calendar) points to a placeholder
-     `hyperion.local:3010`; without that server those panels say
-     "unreachable". The guide's «Token usage y calendario» has the API
-     contract if they want to build one.
-   - The robot (local model) button in `Bar.qml` drives owner systemd units.
-   - The mail icon in the bar (Thunderbird + `mail-toggle`), and the Cutout
-     Cam and Dictation tiles in `SettingsPanel.qml`.
-   - `SystemPanel.qml` labels "Ryzen 5 3600" / "RTX 4070" and reads CPU temp
-     from `k10temp` and the GPU via `nvidia-smi`: adapt for Intel/AMD GPUs.
-   - The network panel is wired-only (Ethernet + VPN + Bluetooth); on Wi-Fi
-     it shows no network list.
-   - On a laptop: `ShellState.qml` still carries a battery power policy with
-     no UI in this variant (switches the power profile to performance on AC
-     via `busctl`, dims the screen at ≤15 % battery). Tell them; remove it if
-     they don't want it.
-6. **Apply a theme**: `~/.config/theme-switcher/switch-theme.sh Catppuccin`.
-   Tell them first what it touches, all inside their `$HOME` unless noted:
-   links the kitty/hypr/tmux theme files; sets GTK theme, icons and
-   colour scheme (`gsettings`, `~/.config/gtk-*/settings.ini`); sets the
-   wallpaper with `awww`; re-tints the running shell and kitty; writes
-   `~/.config/theme-switcher/sddm/live/` for the login screen; overwrites
-   `~/.config/fcitx5/conf/classicui.conf` if fcitx5 is installed; writes
-   Vencord's QuickCSS if `~/.config/Vencord` exists; writes Brave/Helium
-   colour policy only if `/etc/brave/policies/managed` is writable (optional).
-   For tmux, add to `~/.tmux.conf`:
-   `source-file -q ~/.config/tmux/current-theme.conf` and
-   `source-file -q ~/.config/tmux/theme.conf`.
-   The SDDM login theme needs root once:
-   `sudo ~/.config/theme-switcher/setup-sddm.sh`. Ask first and explain that
-   it installs `/usr/share/sddm/themes/hyperion-sddm/` (its `theme.conf` is a
-   link into their home so later switches need no root), copies the two
-   fonts to `/usr/local/share/fonts/hyperion`, gives the `sddm` user
-   traverse permission on their home (`setfacl u:sddm:x`, or `chmod o+x`
-   without acl) and sets `Current=hyperion-sddm` in `/etc/sddm.conf`.
-7. **Start it.** Log out and into Hyprland (or `hyprctl reload` and `qs` if
-   already in it). Do not start dunst or mako: Quickshell is the
-   notification server.
-8. **Verify** with them: bar visible, Super+R opens the launcher, Alt+Space
-   the calculator, Super+V clipboard history, Super+T the theme carousel and
-   switching re-tints everything. If Quickshell misbehaves, run `qs` in a
-   terminal and read the errors (usually a missing Qt6 module package).
+## Map
 
-Undo: copy the files back from `~/.dotfiles-backup/<date>/` into `$HOME`.
+- Panels: one flag per panel in `home/.config/quickshell/shell.qml`
+  (`panelFlags`, `anyPanelOpen`, a `toggle*` function and an `IpcHandler`
+  entry), the component instantiated in `Drawers.qml`. Keyboard shortcuts are
+  `.desktop` files in `home/.local/share/applications/` that run
+  `qs ipc call shell <name>`.
+- Dock and window state: `DockState.qml`, fed by the KWin script
+  `home/.local/share/kwin/scripts/rice-windows` through `rice-windows bridge`.
+- Theme: `Theme.qml` reads the active theme from
+  `~/.config/theme-switcher/current/kitty.conf`; `switch-theme.sh` relinks it
+  and pokes every client (`qs ipc call theme reload`).
+
+## Upstream
+
+Remote `upstream` is GodGMN's repo. The KDE commit sits on top of the
+6 Dec 2026 snapshot, so `git merge upstream/main` brings in everything later.
+Drop Hyprland-only files (`hypr/`, `quickshell-lock/`, `quickshell-idle/`,
+`hypr-*`, `keyboard-toggle`, `screenshot-area`, `wallpaper-restore`); port
+Quickshell changes by hand where they touch Hyprland APIs.

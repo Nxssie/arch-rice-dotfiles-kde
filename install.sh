@@ -1,35 +1,78 @@
 #!/usr/bin/env bash
-# install.sh: copy this desktop into your $HOME.
-#   ./install.sh          dry run: lists what it would write, touches nothing
-#   ./install.sh --yes    install. Every file it replaces is kept in
-#                         ~/.dotfiles-backup/<date>/ (same relative path).
-# It never deletes your files. It does not install packages, change your
-# monitors or apply a theme: see README.md / AGENTS.md for those steps.
+# install.sh: link this desktop into your $HOME (home/ mirrors $HOME).
+#   ./install.sh          dry run: lists what it would link, touches nothing
+#   ./install.sh --yes    install
+# Symlinks, not copies: edit files here and the desktop picks them up
+# (Quickshell hot-reloads). Whole directories are linked for the shell, the
+# theme switcher and the KWin script; everything else file by file. A target
+# identical to the repo copy is replaced silently; anything else is backed up
+# to ~/.dotfiles-backup/<date>/ (same relative path), never next to the
+# target (a stray copy in ~/.local/bin or kwin/scripts would get loaded).
+# Paths in the configs are written for /home/nxssie.
 set -euo pipefail
-cd "$(dirname "$0")"
-command -v rsync >/dev/null || { echo "install.sh: needs rsync (sudo pacman -S rsync)" >&2; exit 1; }
 
+REPO=$(cd "$(dirname "$0")" && pwd)
+H=$REPO/home
 BK="$HOME/.dotfiles-backup/$(date +%Y%m%d-%H%M%S)"
-if [ "${1:-}" != "--yes" ]; then
-  echo "Dry run. Would write into $HOME (replaced files backed up to $BK):"
-  rsync -a --dry-run --itemize-changes home/ "$HOME/" | { grep -v '^\.d' || echo "(nothing: already installed)"; } | sed 's/^/  /'
-  echo; echo "Run ./install.sh --yes to do it."
-  exit 0
-fi
+DRY=1
+[ "${1:-}" = "--yes" ] && DRY=0
 
-rsync -a --backup --backup-dir="$BK" home/ "$HOME/"
+DIRS=(.config/quickshell .config/theme-switcher .local/share/kwin/scripts/rice-windows)
+# Untracked runtime state that lives inside the linked dirs (.gitignore).
+STATE=(.config/quickshell/launcher-history.json .config/quickshell/shaders/blob.frag.qsb
+       .config/theme-switcher/current .config/theme-switcher/sddm/live)
 
-# Absolute paths: the configs were written for /home/sergio.
-if [ "$HOME" != /home/sergio ]; then
-  ( cd home && find . -type f -print0 ) | while IFS= read -r -d '' f; do
-    t="$HOME/${f#./}"
-    if grep -Iq . "$t" 2>/dev/null && grep -q /home/sergio "$t"; then
-      sed -i "s#/home/sergio#$(printf '%s' "$HOME" | sed 's/[#&\\]/\\&/g')#g" "$t"
+same() {
+    if [ -d "$1" ]; then diff -rq --no-dereference "$1" "$2" >/dev/null 2>&1
+    else cmp -s "$1" "$2"; fi
+}
+
+backup() {  # backup <target> move|copy
+    local b="$BK/${1#"$HOME/"}"
+    mkdir -p "$(dirname "$b")"
+    if [ "$2" = move ]; then mv "$1" "$b"; else cp -a "$1" "$b"; fi
+    echo "backup  $b"
+}
+
+link() {  # link <relative path>
+    local src="$H/$1" dst="$HOME/$1"
+    if [ -L "$dst" ] && [ "$(readlink "$dst")" = "$src" ]; then return; fi
+    if [ "$DRY" = 1 ]; then echo "link    ~/$1"; return; fi
+    mkdir -p "$(dirname "$dst")"
+    if [ -d "$dst" ] && [ ! -L "$dst" ]; then
+        backup "$dst" move          # a real dir cannot be swapped atomically
+        ln -s "$src" "$dst"
+    else
+        if [ -e "$dst" ] && ! same "$src" "$dst"; then backup "$dst" copy; fi
+        ln -s "$src" "$dst.tmp.$$"  # atomic: never a moment without the file
+        mv -T "$dst.tmp.$$" "$dst"
     fi
-  done
-fi
+    echo "linked  ~/$1"
+}
 
+# Keep the live runtime state before its directory becomes a symlink.
+for p in "${STATE[@]}"; do
+    live="$HOME/$p"
+    if [ -e "$live" ] && [ ! -e "$H/$p" ] && [ "$(readlink -f "$live")" != "$(readlink -f "$H/$p" 2>/dev/null)" ]; then
+        if [ "$DRY" = 1 ]; then echo "state   ~/$p"; continue; fi
+        mkdir -p "$(dirname "$H/$p")"
+        cp -a "$live" "$H/$p"
+        echo "state   ~/$p"
+    fi
+done
+
+for d in "${DIRS[@]}"; do link "$d"; done
+
+prune=()
+for d in "${DIRS[@]}"; do prune+=(-path "./$d" -prune -o); done
+(cd "$H" && find . "${prune[@]}" \( -type f -o -type l \) -print) | sed 's#^\./##' | sort |
+while read -r f; do link "$f"; done
+
+if [ "$DRY" = 1 ]; then
+    echo; echo "Dry run. Run ./install.sh --yes to do it."
+    exit 0
+fi
 command -v fc-cache >/dev/null && fc-cache -f >/dev/null
-echo "Installed. Backup of what was replaced: $BK"
-echo "Next: adapt ~/.config/hypr/hyprland.lua (monitors, keyboard, autostart), then"
-echo "      ~/.config/theme-switcher/switch-theme.sh Catppuccin   and log in to Hyprland."
+echo "Installed. Backups (if any): $BK"
+echo "New global shortcut? ~/.local/bin/rice-shortcuts bind <file>.desktop Meta+X"
+echo "Do NOT restart app-rice\\x2dquickshell@autostart.service (kills apps in its cgroup)."

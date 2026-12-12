@@ -37,7 +37,7 @@ Item {
     readonly property var actions: [
         { "label": "Lock", "hint": "Secure this session", "action": "lock", "glyph": Icons.lock, "danger": false },
         { "label": "Suspend", "hint": "Sleep until you're back", "action": "suspend", "glyph": Icons.moon, "danger": false },
-        { "label": "Log out", "hint": "End the Hyprland session", "action": "logout", "glyph": Icons.signOut, "danger": true },
+        { "label": "Log out", "hint": "End the Plasma session", "action": "logout", "glyph": Icons.signOut, "danger": true },
         { "label": "Restart", "hint": "Reboot the machine", "action": "restart", "glyph": Icons.restart, "danger": true },
         { "label": "Power off", "hint": "Shut down completely", "action": "poweroff", "glyph": Icons.power, "danger": true }
     ]

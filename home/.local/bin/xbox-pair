@@ -1,0 +1,41 @@
+#!/bin/sh
+# Xbox Wireless Adapter (xone driver) pairing, for the Devices panel.
+#
+#   xbox-pair status  one JSON line: {"present":bool,"pairing":bool,"clients":n}
+#   xbox-pair start   put every adapter in pairing mode (like its button)
+#   xbox-pair stop    leave pairing mode
+#
+# Writing `pairing` needs the udev rule in /etc/udev/rules.d/71-xone-pairing.rules
+# (makes the attribute writable by the logged-in user).
+
+dongles() {
+    for d in /sys/bus/usb/drivers/xone-dongle/*:*; do
+        [ -e "$d/pairing" ] && echo "$d"
+    done
+}
+
+case "$1" in
+    status)
+        present=false pairing=false clients=0
+        for d in $(dongles); do
+            present=true
+            [ "$(cat "$d/pairing" 2>/dev/null)" = 1 ] && pairing=true
+            n=$(sed -n 's/^Active clients: *//p' "$d/active_clients" 2>/dev/null)
+            clients=$((clients + ${n:-0}))
+        done
+        printf '{"present":%s,"pairing":%s,"clients":%d}\n' "$present" "$pairing" "$clients"
+        ;;
+    start|stop)
+        [ "$1" = start ] && v=1 || v=0
+        found=
+        for d in $(dongles); do
+            found=1
+            echo "$v" > "$d/pairing" || exit 1
+        done
+        [ -n "$found" ] || { echo "no Xbox adapter found" >&2; exit 2; }
+        ;;
+    *)
+        sed -n '2,8p' "$0" >&2
+        exit 64
+        ;;
+esac

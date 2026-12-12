@@ -43,7 +43,31 @@ Popover {
         if (adapter && adapter.enabled) adapter.discovering = true;
     }
 
-    onOpenChanged: if (!open && adapter) adapter.discovering = false
+    onOpenChanged: {
+        if (!open && adapter) adapter.discovering = false;
+        if (!open) { nordPickerOpen = false; nordQuery.text = ""; }
+    }
+
+    // NordVPN server picker, unfolded under its VPN row.
+    property bool nordPickerOpen: false
+    function toggleNordPicker() {
+        nordPickerOpen = !nordPickerOpen;
+        if (nordPickerOpen) {
+            shellState.loadNordCountries();
+            nordQuery.text = "";
+            nordQuery.forceActiveFocus();
+        }
+    }
+    readonly property var nordChoices: {
+        const needle = nordQuery.text.trim().toLowerCase().replace(/ /g, "_");
+        const countries = shellState.nordCountries
+            .filter(country => !needle || country.toLowerCase().indexOf(needle) >= 0);
+        return needle ? countries : [""].concat(countries);
+    }
+    function pickNord(country) {
+        nordPickerOpen = false;
+        shellState.connectNord(country);
+    }
 
     Process {
         id: wiredProcess
@@ -264,12 +288,127 @@ Popover {
                                 font.family: Theme.fontSans; font.pixelSize: Theme.fontTitle; font.weight: Font.DemiBold
                             }
                             Text {
-                                text: vpnRow.modelData.active ? "Connected" : "Off"
+                                text: vpnRow.modelData.active
+                                    ? (vpnRow.modelData.detail ? "Connected · " + vpnRow.modelData.detail : "Connected")
+                                    : "Off"
                                 color: vpnRow.modelData.active ? Theme.accentText : Theme.textDim
                                 font.family: Theme.fontSans; font.pixelSize: Theme.fontLabel; font.weight: Font.Medium
                             }
                         }
                         StateLayer { onClicked: network.shellState.toggleVpn(vpnRow.modelData) }
+
+                        // Server choice only exists for NordVPN; NM profiles
+                        // carry their server inside the profile.
+                        Rectangle {
+                            id: nordChevron
+                            visible: vpnRow.modelData.kind === "nordvpn"
+                            anchors { right: parent.right; rightMargin: 8; verticalCenter: parent.verticalCenter }
+                            width: 30; height: 30; radius: 15
+                            color: network.nordPickerOpen ? Theme.veil : "transparent"
+                            Text {
+                                anchors.centerIn: parent
+                                text: Icons.chevron
+                                rotation: network.nordPickerOpen ? 90 : 0
+                                Behavior on rotation { NumberAnimation { duration: Theme.motionMicro } }
+                                color: Theme.textDim
+                                font.family: Theme.fontIcon; font.pixelSize: 12
+                            }
+                            StateLayer { radius: 15; onClicked: network.toggleNordPicker() }
+                        }
+                    }
+                }
+
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    Layout.leftMargin: 6; Layout.rightMargin: 6; Layout.bottomMargin: 4
+                    visible: network.nordPickerOpen
+                    spacing: 6
+
+                    Rectangle {
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 36
+                        radius: Theme.radiusSmall
+                        color: Theme.alpha(Theme.base, 0.72)
+                        border.width: 1
+                        border.color: nordQuery.activeFocus ? Theme.accent : Theme.alpha(Theme.border, 0.8)
+
+                        Text {
+                            id: nordSearchGlyph
+                            anchors { left: parent.left; leftMargin: 12; verticalCenter: parent.verticalCenter }
+                            text: Icons.search
+                            font.family: Theme.fontIcon; font.pixelSize: 13
+                            color: Theme.textFaint
+                        }
+                        TextInput {
+                            id: nordQuery
+                            anchors {
+                                left: nordSearchGlyph.right; leftMargin: 10
+                                right: parent.right; rightMargin: 12
+                                verticalCenter: parent.verticalCenter
+                            }
+                            height: parent.height
+                            verticalAlignment: TextInput.AlignVCenter
+                            color: Theme.text
+                            font.family: Theme.fontSans; font.pixelSize: Theme.fontLabel + 1
+                            clip: true
+                            Keys.onEscapePressed: {
+                                if (nordQuery.text.length > 0) nordQuery.text = "";
+                                else network.nordPickerOpen = false;
+                            }
+                            Keys.onReturnPressed: if (network.nordChoices.length > 0) network.pickNord(network.nordChoices[0])
+                            Keys.onEnterPressed: if (network.nordChoices.length > 0) network.pickNord(network.nordChoices[0])
+                            onTextChanged: nordServerList.positionViewAtBeginning()
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                visible: !nordQuery.text
+                                text: "Search country"
+                                color: Theme.textFaint
+                                font: nordQuery.font
+                            }
+                        }
+                    }
+
+                    ListView {
+                        id: nordServerList
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: Math.min(contentHeight, 34 * 7)
+                        clip: true
+                        boundsBehavior: Flickable.StopAtBounds
+                        model: network.nordChoices
+                        delegate: Rectangle {
+                            id: nordChoice
+                            required property var modelData
+                            readonly property bool current: modelData.length > 0
+                                && network.shellState.vpnList.some(vpn => vpn.kind === "nordvpn"
+                                    && vpn.country.replace(/ /g, "_") === modelData)
+                            width: ListView.view.width
+                            height: 34
+                            radius: Theme.radiusSmall
+                            color: "transparent"
+                            Text {
+                                anchors { left: parent.left; leftMargin: 10; verticalCenter: parent.verticalCenter }
+                                text: nordChoice.modelData.length > 0
+                                    ? nordChoice.modelData.replace(/_/g, " ") : "Fastest server"
+                                color: nordChoice.current ? Theme.accentText : Theme.text
+                                font.family: Theme.fontSans; font.pixelSize: Theme.fontLabel + 1
+                                font.weight: nordChoice.modelData.length > 0 ? Font.Normal : Font.DemiBold
+                            }
+                            Text {
+                                visible: nordChoice.current
+                                anchors { right: parent.right; rightMargin: 10; verticalCenter: parent.verticalCenter }
+                                text: Icons.check
+                                color: Theme.accent
+                                font.family: Theme.fontIcon; font.pixelSize: 12
+                            }
+                            StateLayer { radius: Theme.radiusSmall; onClicked: network.pickNord(nordChoice.modelData) }
+                        }
+                    }
+
+                    Text {
+                        visible: network.shellState.nordCountries.length === 0
+                        text: "Loading countries…"
+                        color: Theme.textFaint
+                        font.family: Theme.fontSans; font.pixelSize: Theme.fontLabel
                     }
                 }
             }

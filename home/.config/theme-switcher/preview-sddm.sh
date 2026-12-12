@@ -40,7 +40,7 @@ else
 fi
 
 if [ "${2:-}" = "--test" ]; then
-    ACTIVE=$(p=$(readlink -f "$HOME/.config/kitty/current-theme.conf" 2>/dev/null) &&
+    ACTIVE=$(p=$(readlink -f "$HOME/.config/theme-switcher/current/kitty.conf" 2>/dev/null) &&
              [ -f "$p" ] && basename "$(dirname "$p")")
     [ "$ACTIVE" = "$THEME_NAME" ] && ACTIVE=""
 

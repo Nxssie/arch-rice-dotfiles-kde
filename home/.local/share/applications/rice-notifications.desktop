@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Rice: notifications
+Exec=qs ipc call shell notifications
+NoDisplay=true
+X-KDE-GlobalAccel-CommandShortcut=true

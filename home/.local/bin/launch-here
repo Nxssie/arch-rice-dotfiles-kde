@@ -1,19 +1,10 @@
 #!/bin/sh
-# launch-here CMD [ARGS...] — run CMD so that its windows open on the workspace
-# that is active *now*, even if you switch workspace while it is still loading.
-# Records "<workspace id> <epoch>" under $XDG_RUNTIME_DIR/launch-here/<pid>,
-# then execs CMD (same pid). ~/.config/hypr/launch-origin.lua reads it when a
-# window opens.
-[ "$#" -gt 0 ] || { echo "usage: launch-here CMD [ARGS...]" >&2; exit 2; }
-
-dir="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/launch-here"
-mkdir -p "$dir"
-find "$dir" -type f -mmin +5 -delete 2>/dev/null
-
-ws=$(hyprctl -j activeworkspace 2>/dev/null | jq -r '.id // empty' 2>/dev/null)
-case "$ws" in
-    '' | -* | *[!0-9]*) ;; # unknown or special workspace: launch normally
-    *) printf '%s %s\n' "$ws" "$(date +%s)" > "$dir/$$" ;;
-esac
-
+# Start an app in its own systemd scope under app.slice, like Plasma does.
+# Without this it lives in Quickshell's service cgroup and dies whenever the
+# shell is restarted.
+name=$(basename "$1" | tr -c 'A-Za-z0-9_.\n-' '_')
+if command -v systemd-run >/dev/null 2>&1; then
+    exec systemd-run --user --scope --quiet --collect --slice=app.slice \
+        --unit="app-rice-${name}-$$" -- "$@"
+fi
 exec "$@"

@@ -210,7 +210,7 @@ Popover {
                 Image {
                     id: face
                     anchors.fill: parent
-                    source: "file:///home/sergio/.face"
+                    source: "file:///home/nxssie/.face"
                     fillMode: Image.PreserveAspectCrop
                     sourceSize: Qt.size(96, 96)
                     smooth: true; mipmap: true

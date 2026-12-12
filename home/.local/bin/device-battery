@@ -1,0 +1,249 @@
+#!/usr/bin/env python3
+"""Battery levels for the devices UPower cannot see, for the Quickshell bar.
+
+The shell reads UPower itself: Bluetooth peripherals and HID++ mice and
+keyboards. Two families speak their own vendor protocol over USB and never
+show up there:
+
+  headsets  Logitech, SteelSeries, HyperX and friends, via headsetcontrol
+  Razer     mice and keyboards, over hidraw (protocol: OpenMouse mouse-protocol)
+
+Prints {"devices": [{id, name, kind, percent, charging, source}],
+        "refreshedAt": iso8601}
+
+A battery query wakes the device's radio for a second or two, so the answer
+is cached for TTL; --force skips the cache.
+"""
+import datetime as dt
+import json
+import os
+import re
+import subprocess
+
+HOME = os.path.expanduser("~")
+CACHE = os.path.join(os.environ.get("XDG_CACHE_HOME", HOME + "/.cache"), "device-battery")
+STATE = os.path.join(CACHE, "devices.json")
+TTL = 120
+
+# systemd user units start us without the login shell's PATH.
+os.environ["PATH"] = os.pathsep.join([HOME + "/.local/bin", os.environ.get("PATH", "/usr/bin:/bin")])
+
+
+def kind_of(name, hint=""):
+    if hint:
+        return hint
+    text = (name or "").lower()
+    if re.search(r"head|buds|earbud|airpod|arctis|virtuoso|cloud|nova", text):
+        return "headset"
+    if "mouse" in text:
+        return "mouse"
+    if "keyboard" in text:
+        return "keyboard"
+    if re.search(r"gamepad|controller|xbox|dualsense|dualshock", text):
+        return "gamepad"
+    return "device"
+
+
+def headsets():
+    """headsetcontrol reports every supported headset it can reach over hidraw."""
+    try:
+        raw = subprocess.run(["headsetcontrol", "-b", "-o", "json"],
+                             capture_output=True, text=True, timeout=20).stdout
+        report = json.loads(raw)
+    except (OSError, subprocess.TimeoutExpired, ValueError):
+        return []
+
+    devices = []
+    for entry in report.get("devices", []):
+        battery = entry.get("battery") or {}
+        status = battery.get("status")
+        if status not in ("BATTERY_AVAILABLE", "BATTERY_CHARGING"):
+            continue
+        level = battery.get("level")
+        if not isinstance(level, int):
+            continue
+        name = (entry.get("product") or entry.get("device") or "Headset")
+        name = (entry.get("vendor", "") + " " + re.sub(r"\s+Gaming\s+Headset$", "", name)).strip()
+        devices.append({
+            "id": "headset:" + str(entry.get("id_vendor", "")) + ":" + str(entry.get("id_product", "")),
+            "name": name,
+            "kind": kind_of(name, "headset"),
+            "percent": max(0, min(100, level)),
+            "charging": status == "BATTERY_CHARGING",
+            "source": "headsetcontrol",
+        })
+    return devices
+
+
+RAZER_VENDOR = "00001532"
+RAZER_TRANSACTION_IDS = (0x1f, 0x3f, 0xff)   # per generation; a wrong one gets no reply
+
+
+def _ioc(direction, nr, size):
+    return (direction << 30) | (size << 16) | (ord("H") << 8) | nr
+
+
+def _razer_ask(fd, transaction_id, command_class, command_id):
+    """One Razer request over a hidraw feature report (protocol from
+    OpenMouse-Project/mouse-protocol). Returns the 90-byte reply or None."""
+    import fcntl
+    import time
+    packet = bytearray(90)
+    packet[1] = transaction_id
+    packet[5] = 0x02          # data size
+    packet[6] = command_class
+    packet[7] = command_id
+    checksum = 0
+    for byte in packet[2:88]:
+        checksum ^= byte
+    packet[88] = checksum
+    fcntl.ioctl(fd, _ioc(3, 0x06, 91), bytes([0]) + packet)   # HIDIOCSFEATURE
+    for _ in range(10):
+        time.sleep(0.1)
+        reply = bytearray(91)
+        fcntl.ioctl(fd, _ioc(3, 0x07, 91), reply)              # HIDIOCGFEATURE
+        reply = reply[1:]
+        if reply[0] == 0x01:   # busy: same request, answer later
+            continue
+        if reply[0] == 0x02 and reply[6] == command_class and reply[7] == command_id:
+            return reply
+        return None
+    return None
+
+
+def razer():
+    """Razer mice and keyboards, straight over hidraw. Every interface of the
+    device is tried; only the control one answers with status 0x02."""
+    import glob
+    seen = {}
+    for node in sorted(glob.glob("/sys/class/hidraw/hidraw*")):
+        try:
+            with open(node + "/device/uevent") as handle:
+                fields = dict(line.split("=", 1) for line in handle.read().splitlines() if "=" in line)
+        except OSError:
+            continue
+        hid_id = fields.get("HID_ID", "").upper()
+        if ":" + RAZER_VENDOR + ":" not in hid_id:
+            continue
+        product = hid_id.rsplit(":", 1)[-1]
+        if product in seen:
+            continue
+        try:
+            fd = os.open("/dev/" + os.path.basename(node), os.O_RDWR)
+        except OSError:
+            continue
+        try:
+            for transaction_id in RAZER_TRANSACTION_IDS:
+                try:
+                    level = _razer_ask(fd, transaction_id, 0x07, 0x80)
+                except OSError:
+                    break
+                if level is None:
+                    continue
+                try:
+                    charge = _razer_ask(fd, transaction_id, 0x07, 0x84)
+                except OSError:
+                    charge = None
+                percent = round(level[9] * 100 / 255)
+                charging = bool(charge and charge[9])
+                # Wired-only hardware answers 0 rather than refusing.
+                if percent <= 0 and not charging:
+                    break
+                name = re.sub(r"^(Razer )+", "Razer ", fields.get("HID_NAME", "Razer device").strip())
+                lower = name.lower()
+                seen[product] = {
+                    "id": "razer:" + product.lstrip("0").lower(),
+                    "name": name,
+                    "kind": kind_of(name, "keyboard" if "keyboard" in lower or "blackwidow" in lower
+                                    else "headset" if re.search(r"kraken|barracuda|blackshark", lower)
+                                    else "mouse"),
+                    "percent": max(0, min(100, percent)),
+                    "charging": charging,
+                    "source": "razer-hid",
+                }
+                break
+        finally:
+            os.close(fd)
+    return list(seen.values())
+
+
+HISTORY = os.path.join(CACHE, "history.json")
+HISTORY_SPAN = 15 * 60      # readings older than this no longer vote
+RECHARGE_JUMP = 15          # a rise this big while unplugged means it was charged
+
+
+def steady(devices):
+    """Voltage-based levels (the Logitech headsets) wander with load: a song
+    sags the cell and the estimate drops 10-20 points, then springs back. So
+    the shown level is the median of the last readings, and while discharging
+    it only ever goes down -- unless it rises by enough to mean a recharge
+    happened between two polls."""
+    import statistics
+    now = dt.datetime.now().timestamp()
+    try:
+        with open(HISTORY) as handle:
+            history = json.load(handle)
+    except (OSError, ValueError):
+        history = {}
+    for device in devices:
+        entry = history.get(device["id"], {})
+        readings = [r for r in entry.get("readings", []) if now - r[0] < HISTORY_SPAN]
+        # Plugging in or out changes the voltage on its own; start over.
+        if entry.get("charging") != device["charging"]:
+            readings = []
+        readings.append([now, device["percent"]])
+        readings = readings[-7:]
+        level = round(statistics.median(r[1] for r in readings))
+        shown = entry.get("shown")
+        if not device["charging"] and isinstance(shown, int) and shown < level < shown + RECHARGE_JUMP:
+            level = shown
+        device["percent"] = level
+        # On the charger the cell sits at charging voltage (~4.15 V), which
+        # reads as 100 % whatever the real charge is: no honest number exists
+        # until it is unplugged.
+        device["levelKnown"] = not device["charging"]
+        history[device["id"]] = {"readings": readings, "charging": device["charging"], "shown": level}
+    try:
+        os.makedirs(CACHE, exist_ok=True)
+        with open(HISTORY + ".tmp", "w") as handle:
+            json.dump(history, handle)
+        os.replace(HISTORY + ".tmp", HISTORY)
+    except OSError:
+        pass
+    return devices
+
+
+def collect():
+    return steady(headsets()) + razer()
+
+
+def main(force):
+    if not force:
+        try:
+            with open(STATE) as handle:
+                cached = json.load(handle)
+            age = dt.datetime.now().timestamp() - cached.get("fetchedAt", 0)
+            if 0 <= age < TTL:
+                # Still stamp the reply so the shell can show how old it is.
+                cached["refreshedAt"] = cached.get("refreshedAt", "")
+                print(json.dumps({k: cached[k] for k in ("devices", "refreshedAt")}))
+                return
+        except (OSError, ValueError, KeyError):
+            pass
+
+    devices = collect()
+    refreshed = dt.datetime.now(dt.timezone.utc).isoformat()
+    os.makedirs(CACHE, exist_ok=True)
+    try:
+        with open(STATE + ".tmp", "w") as handle:
+            json.dump({"devices": devices, "refreshedAt": refreshed,
+                       "fetchedAt": dt.datetime.now().timestamp()}, handle)
+        os.replace(STATE + ".tmp", STATE)
+    except OSError:
+        pass
+    print(json.dumps({"devices": devices, "refreshedAt": refreshed}))
+
+
+if __name__ == "__main__":
+    import sys
+    main("--force" in sys.argv)

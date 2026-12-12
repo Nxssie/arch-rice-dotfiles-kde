@@ -16,8 +16,8 @@
 
 set -e
 
-KITTY="$HOME/.config/kitty/current-theme.conf"
-HYPRTHEME="$HOME/.config/hypr/themes.d/current-theme.lua"
+KITTY="$HOME/.config/theme-switcher/current/kitty.conf"
+HYPRTHEME="$HOME/.config/theme-switcher/current/hyprland.lua"
 THEME_OUT="$HOME/.local/share/fcitx5/themes/hyperion"
 CLASSICUI="$HOME/.config/fcitx5/conf/classicui.conf"
 

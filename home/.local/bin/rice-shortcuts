@@ -1,0 +1,187 @@
+#!/usr/bin/env python3
+"""Global shortcuts for the Quickshell cheat sheet.
+
+  rice-shortcuts list                      JSON of every bound global shortcut
+  rice-shortcuts run <component> <action>  trigger it through kglobalaccel
+  rice-shortcuts bind <desktop-id> <keys>  bind a .desktop launch shortcut live,
+                                           e.g. bind rice-shortcuts.desktop Meta+K
+
+Source of truth for `list` is ~/.config/kglobalshortcutsrc, which kglobalaccel
+rewrites on every change. Format per entry:
+    action=<active keys>,<default keys>,<friendly name>
+with several key sequences joined by a literal "\\t".
+"""
+import configparser
+import json
+import os
+import re
+import sys
+import warnings
+
+warnings.filterwarnings("ignore")
+
+RC = os.path.expanduser("~/.config/kglobalshortcutsrc")
+DATA_DIRS = [os.path.expanduser("~/.local/share")] + os.environ.get(
+    "XDG_DATA_DIRS", "/usr/local/share:/usr/share").split(":")
+
+
+GROUP_NAMES = {"plasmashell": "Plasma", "kwin": "KWin"}
+
+
+def desktop_name(desktop_id):
+    candidates = [os.path.join(base, sub, desktop_id)
+                  for base in DATA_DIRS for sub in ("applications", "kglobalaccel")]
+    for path in candidates:
+        if not os.path.isfile(path):
+            continue
+        parser = configparser.ConfigParser(interpolation=None, strict=False)
+        try:
+            parser.read(path, encoding="utf-8")
+            return parser.get("Desktop Entry", "Name", fallback=None)
+        except configparser.Error:
+            return None
+    return None
+
+
+def parse_rc():
+    """Yield (section path list, {key: value}) from kglobalshortcutsrc."""
+    sections, current = [], None
+    with open(RC, encoding="utf-8") as fh:
+        for raw in fh:
+            line = raw.rstrip("\n")
+            if not line or line.startswith("#"):
+                continue
+            if line.startswith("["):
+                path = re.findall(r"\[([^\]]*)\]", line)
+                current = (path, {})
+                sections.append(current)
+            elif current is not None and "=" in line:
+                key, value = line.split("=", 1)
+                current[1][key] = value
+    return sections
+
+
+def split_keys(field):
+    keys = [k for k in field.split("\\t") if k and k != "none"]
+    return keys
+
+
+def list_shortcuts():
+    out = []
+    for path, entries in parse_rc():
+        if any(p.startswith("$") for p in path):
+            continue  # [kwin][$InverseAction] and similar internals
+        if path[0] == "services" and len(path) == 2:
+            component = path[1]
+            group = "Applications"
+            name = desktop_name(component) or component.removesuffix(".desktop")
+            for action, value in entries.items():
+                keys = split_keys(value.split(",", 1)[0])
+                if not keys:
+                    continue
+                pretty = re.sub(r"(?<=[a-z])(?=[A-Z])", " ", action)
+                label = name if action == "_launch" else f"{name}: {pretty}"
+                out.append({"component": component, "action": action,
+                            "group": group, "label": label, "keys": keys})
+            continue
+        if len(path) != 1:
+            continue
+        component = path[0]
+        group = GROUP_NAMES.get(component) or entries.get("_k_friendly_name", component)
+        for action, value in entries.items():
+            if action.startswith("_k_"):
+                continue
+            parts = value.split(",", 2)
+            keys = split_keys(parts[0])
+            if not keys:
+                continue
+            label = parts[2] if len(parts) == 3 and parts[2] else action
+            out.append({"component": component, "action": action,
+                        "group": group, "label": label, "keys": keys})
+    out.sort(key=lambda e: (e["group"].lower(), e["label"].lower()))
+    return out
+
+
+def bus():
+    from gi.repository import Gio
+    return Gio.bus_get_sync(Gio.BusType.SESSION, None)
+
+
+def call(conn, path, iface, method, args=None, reply=None):
+    from gi.repository import Gio
+    return conn.call_sync("org.kde.kglobalaccel", path, iface, method, args,
+                          reply, Gio.DBusCallFlags.NONE, -1, None)
+
+
+def component_path(conn, unique):
+    from gi.repository import GLib
+    paths = call(conn, "/kglobalaccel", "org.kde.KGlobalAccel",
+                 "allComponents", None, GLib.VariantType("(ao)")).unpack()[0]
+    for path in paths:
+        name = call(conn, path, "org.freedesktop.DBus.Properties", "Get",
+                    GLib.Variant("(ss)", ("org.kde.kglobalaccel.Component", "uniqueName")),
+                    GLib.VariantType("(v)")).unpack()[0]
+        if name == unique:
+            return path
+    return None
+
+
+def run(component, action):
+    from gi.repository import GLib
+    conn = bus()
+    path = component_path(conn, component)
+    if not path:
+        sys.exit(f"no kglobalaccel component {component!r}")
+    call(conn, path, "org.kde.kglobalaccel.Component", "invokeShortcut",
+         GLib.Variant("(s)", (action,)))
+
+
+# Qt key codes for `bind`: modifiers plus letters, digits and F-keys.
+MODS = {"Meta": 0x10000000, "Ctrl": 0x04000000, "Alt": 0x08000000, "Shift": 0x02000000}
+
+
+def qt_key(seq):
+    code = 0
+    *mods, key = seq.split("+")
+    for mod in mods:
+        code |= MODS[mod]
+    if len(key) == 1 and key.isalnum():
+        code |= ord(key.upper())
+    elif re.fullmatch(r"F([1-9]|1[0-9]|2[0-4])", key):
+        code |= 0x01000030 + int(key[1:]) - 1
+    elif key == "Space":
+        code |= 0x20
+    else:
+        sys.exit(f"unsupported key {key!r}")
+    return code
+
+
+def bind(desktop_id, seq):
+    from gi.repository import GLib
+    conn = bus()
+    name = desktop_name(desktop_id) or desktop_id
+    action_id = [desktop_id, "_launch", name, name]
+    call(conn, "/kglobalaccel", "org.kde.KGlobalAccel", "doRegister",
+         GLib.Variant("(as)", (action_id,)))
+    # SetPresent makes the shortcut active (KWin grabs the keys); without it
+    # the binding is stored but never fires. NoAutoloading: use our keys.
+    SET_PRESENT, NO_AUTOLOADING = 0x2, 0x4
+    keys = [([qt_key(seq), 0, 0, 0],)]
+    call(conn, "/kglobalaccel", "org.kde.KGlobalAccel", "setShortcutKeys",
+         GLib.Variant("(asa(ai)u)", (action_id, keys, SET_PRESENT | NO_AUTOLOADING)))
+
+
+def main():
+    args = sys.argv[1:]
+    if args[:1] == ["list"] or not args:
+        print(json.dumps(list_shortcuts()))
+    elif args[0] == "run" and len(args) == 3:
+        run(args[1], args[2])
+    elif args[0] == "bind" and len(args) == 3:
+        bind(args[1], args[2])
+    else:
+        sys.exit(__doc__)
+
+
+if __name__ == "__main__":
+    main()

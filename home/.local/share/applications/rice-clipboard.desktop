@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Rice: clipboard
+Exec=qs ipc call shell clipboard
+NoDisplay=true
+X-KDE-GlobalAccel-CommandShortcut=true

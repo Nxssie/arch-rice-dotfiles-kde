@@ -189,7 +189,7 @@ Popover {
             spacing: 10
             Hero {
                 label: "CPU"
-                model: "Ryzen 5 3600"
+                model: "Ryzen 7 3700X"
                 tone: system.cpuTone
                 load: system.shellState.cpuPercent
                 temperature: system.shellState.cpuTemperature
@@ -205,7 +205,7 @@ Popover {
             }
             Hero {
                 label: "GPU"
-                model: "RTX 4070"
+                model: "RX 6700 XT"
                 tone: system.gpuTone
                 load: system.shellState.gpuAvailable ? system.shellState.gpuPercent : null
                 temperature: system.shellState.gpuAvailable ? system.shellState.gpuTemperature : -1

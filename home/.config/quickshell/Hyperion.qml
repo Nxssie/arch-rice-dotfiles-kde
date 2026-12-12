@@ -3,6 +3,7 @@ pragma Singleton
 import QtQuick
 import QtWebSockets
 import Quickshell
+import Quickshell.Io
 
 // The shell's link to Hyperion Core.
 //
@@ -40,7 +41,10 @@ Singleton {
     property var monthEvents: []
     property string monthKey: ""
 
-    readonly property bool degraded: !connected || !everLoaded
+    // AI usage now comes from ~/.local/bin/ai-usage (local files + Claude's
+    // usage endpoint), not from Hyperion; "degraded" only tracks that.
+    property bool aiLoaded: false
+    readonly property bool degraded: !aiLoaded
 
     function request(path, onOk) {
         const xhr = new XMLHttpRequest();
@@ -73,8 +77,6 @@ Singleton {
             calendarNext = data.calendar ? data.calendar.next : null;
             calendarUpcoming = (data.calendar && data.calendar.upcoming) || [];
             alarms = data.alarms || [];
-            aiProviders = (data.aiUsage && data.aiUsage.providers) || [];
-            aiRefreshedAt = (data.aiUsage && data.aiUsage.refreshedAt) || "";
             weatherCurrent = data.weather ? data.weather.current : null;
             weatherDaily = (data.weather && data.weather.daily) || [];
             acks = data.acks || [];
@@ -111,34 +113,32 @@ Singleton {
     }
 
     function refreshAiUsage() {
-        post("/shell/ai-usage/refresh");
-        refreshSoon.restart();
-        spendSoon.restart();
+        if (!aiProcess.running) aiProcess.running = true;
     }
+    function refreshAiSpend() { refreshAiUsage(); }
 
-    // Token history across environments, cached separately from the shell snapshot.
-    function refreshAiSpend() {
-        if (aiSpendLoading) return;
-        aiSpendLoading = true;
-        const xhr = new XMLHttpRequest();
-        xhr.onreadystatechange = function () {
-            if (xhr.readyState !== XMLHttpRequest.DONE) return;
-            aiSpendLoading = false;
-            try {
-                if (xhr.status !== 200) throw new Error("Usage unavailable");
-                const data = JSON.parse(xhr.responseText);
-                if (!Array.isArray(data.days) || !Array.isArray(data.providers))
-                    throw new Error("Invalid usage history");
-                aiSpend = data;
-                aiSpendFailed = false;
-                aiSpendLoadedAt = Date.now();
-            } catch (error) {
-                aiSpendFailed = true;
+    Process {
+        id: aiProcess
+        running: true
+        command: [Quickshell.env("HOME") + "/.local/bin/ai-usage"]
+        onRunningChanged: root.aiSpendLoading = running
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try {
+                    const data = JSON.parse(this.text);
+                    root.aiProviders = data.aiUsage.providers || [];
+                    root.aiRefreshedAt = data.aiUsage.refreshedAt || "";
+                    root.aiSpend = data.spend;
+                    root.aiSpendFailed = false;
+                    root.aiSpendLoadedAt = Date.now();
+                    root.aiLoaded = true;
+                } catch (error) {
+                    root.aiSpendFailed = true;
+                }
             }
-        };
-        xhr.open("GET", root.api + "/ai-usage/spend?days=30");
-        xhr.send();
+        }
     }
+    Timer { interval: 60000; running: true; repeat: true; onTriggered: root.refreshAiUsage() }
 
     Timer { id: spendSoon; interval: 700; onTriggered: root.refreshAiSpend() }
 

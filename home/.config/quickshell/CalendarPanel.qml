@@ -175,6 +175,7 @@ Popover {
             // reads as context for the big number above it, not as a smaller
             // competing one.
             Section {
+                visible: false   // weather disabled for now (needs Hyperion)
                 ColumnLayout {
                     anchors.fill: parent
                     spacing: 8

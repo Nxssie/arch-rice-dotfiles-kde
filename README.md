@@ -1,45 +1,76 @@
-# Nuestro Arch: dotfiles del escritorio
+# Arch rice, versión KDE
 
-Instantánea (6 de diciembre de 2026) del escritorio de **theseus**: Hyprland
-con config en Lua y un shell entero en Quickshell (barra, launcher, paneles,
-notificaciones, OSD, bloqueo), con un cambiador de temas que lo re-tiñe todo a
-la vez. No se mantiene: es una foto de cómo estaba ese día, para que te lo
-montes y lo hagas tuyo.
-
-**La guía está en https://arch.perrocarril.com**: qué es cada cosa, qué
-adaptar y las reglas del estilo.
+Port a **KDE Plasma (Wayland, CachyOS)** del escritorio de
+[GodGMN/arch-rice-dotfiles](https://github.com/GodGMN/arch-rice-dotfiles):
+el mismo shell en Quickshell (barra, dock, launcher, paneles, notificaciones,
+OSD) y el cambiador de temas, pero corriendo encima de Plasma/KWin en vez de
+Hyprland. La guía del original sigue sirviendo para el estilo y los paquetes:
+https://arch.perrocarril.com
 
 ## Rápido
 
 ```sh
-git clone https://github.com/GodGMN/arch-rice-dotfiles && cd arch-rice-dotfiles
-# 1. paquetes: la sección «Paquetes» de la guía
-./install.sh            # simulacro: enseña qué escribiría
-./install.sh --yes      # copia a tu $HOME, con backup de lo que reemplace
-# 2. adapta ~/.config/hypr/hyprland.lua: monitores, teclado, autostart
+git clone https://github.com/Nxssie/arch-rice-dotfiles-kde && cd arch-rice-dotfiles-kde
+./install.sh            # simulacro: enseña qué enlazaría
+./install.sh --yes      # enlaza home/ en tu $HOME, con backup de lo que reemplace
 ~/.config/theme-switcher/switch-theme.sh Catppuccin
 ```
 
-O pásale la guía y este repo a tu agente (Claude Code, Codex…): con
-[AGENTS.md](AGENTS.md) lo monta contigo.
+Después cierra sesión y vuelve a entrar: Quickshell arranca solo desde
+`~/.config/autostart/rice-quickshell.desktop`.
+
+## Qué cambia respecto a Hyprland
+
+| Hyprland (original) | KDE (aquí) |
+| --- | --- |
+| `hyprland.lua`, binds de Hyprland | Atajos globales de KDE: `.desktop` en `~/.local/share/applications/rice-*.desktop` que llaman a `qs ipc call shell <panel>` |
+| `hyprctl` para ventanas y escritorios | Script de KWin `rice-windows` + puente D-Bus `~/.local/bin/rice-windows` para el dock |
+| `quickshell-lock`, `quickshell-idle` | Bloqueo e inactividad de Plasma |
+| autostart en `hyprland.lua` | `~/.config/autostart/rice-*.desktop` |
+
+Añadidos de esta versión: dock con apps fijadas, panel de baterías de
+periféricos (`device-battery`), panel de atajos con buscador (Meta+K,
+`rice-shortcuts`), y `launch-here` para que las apps lanzadas desde el shell
+vivan en su propio scope de systemd.
+
+## Atajos
+
+| Tecla | Qué |
+| --- | --- |
+| Meta+R | launcher |
+| Alt+Space | calculadora |
+| Meta+V | historial del portapapeles |
+| Meta+N | notificaciones |
+| Meta+T | temas |
+| Meta+M | menú de sesión |
+| Meta+K | todos los atajos, con buscador |
+
+Para añadir uno nuevo sin pasar por System Settings:
+`~/.local/bin/rice-shortcuts bind rice-<algo>.desktop Meta+X`.
 
 ## Qué hay
 
-`home/` es un espejo de `$HOME`:
+`home/` es un espejo de `$HOME`. `install.sh` crea enlaces simbólicos (no
+copias), así que se edita aquí y el escritorio lo recoge al momento.
 
 | Ruta | Qué |
 | --- | --- |
-| `.config/hypr/` | `hyprland.lua`, `tiling-recovery.lua`, `launch-origin.lua` |
 | `.config/quickshell/` | el shell |
-| `.config/quickshell-lock/`, `quickshell-idle/` | bloqueo e inactividad |
 | `.config/theme-switcher/` | 7 temas, `switch-theme.sh`, el tema de SDDM |
-| `.config/kitty/kitty.conf`, `.config/tmux/theme.conf` | terminal |
-| `.local/bin/` | los scripts que usan los binds y el cambio de tema |
-| `.local/share/fonts/hyperion/` | Hanken Grotesk e IBM Plex Mono (OFL, ver `home/.local/share/fonts/hyperion/OFL.txt`) |
+| `.config/autostart/` | Quickshell y el historial del portapapeles |
+| `.config/systemd/user/` | override del servicio de Ghostty |
+| `.config/tmux/theme.conf` | tema de tmux |
+| `.local/bin/` | scripts del shell, sincronización de temas, baterías, atajos |
+| `.local/share/applications/` | los `rice-*.desktop` de los atajos |
+| `.local/share/kwin/scripts/rice-windows/` | script de KWin para el dock |
+| `.local/share/fonts/hyperion/` | Hanken Grotesk e IBM Plex Mono (OFL) |
 | `Pictures/wallpapers/` | wallpaper y arte del launcher de cada tema |
 
-Está hecho para una torre con CPU Ryzen y GPU NVIDIA y un monitor por
-escritorio virtual. Lo que es nuestro y no te va a funcionar tal cual (el
-servidor Hyperion de uso de IA y calendario, el modelo local, el correo, el
-dictado, Cutout Cam) falla sin romper nada; la guía y AGENTS.md dicen qué
-quitar.
+## Notas
+
+- Las rutas están escritas para `/home/nxssie`.
+- No reinicies `app-rice\x2dquickshell@autostart.service`: mata las apps de
+  su cgroup. Guardar un `.qml` basta para recargar.
+- Traer cambios del original: `git fetch upstream && git merge upstream/main`
+  (el remoto `upstream` apunta a GodGMN). Lo de Hyprland se descarta en el
+  merge; lo de Quickshell se revisa a mano.

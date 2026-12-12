@@ -25,6 +25,9 @@ Scope {
     property bool wifiEnabled: true
     property var networkList: []
     property var vpnList: []
+    // NordVPN's country list, as the CLI spells them (underscores for spaces).
+    // Fetched once, the first time the server picker asks for it.
+    property var nordCountries: []
     property bool networkBusy: false
     // What we were trying to do, kept only so a failure can say so.
     property string networkIntent: ""
@@ -79,7 +82,7 @@ Scope {
     property bool stayAwake: false
     property bool autoLock: true
 
-    readonly property string idlePath: "/home/sergio/.config/quickshell-idle"
+    readonly property string idlePath: "/home/nxssie/.config/quickshell-idle"
 
     property string cpu: "--"
     property string memory: "--"
@@ -113,7 +116,7 @@ Scope {
     // from becoming today's estimate after a long shutdown.
     property real batteryPowerBaseline: -1
     property int batteryBaselineSamples: 0
-    readonly property string batteryBaselinePath: "/home/sergio/.cache/quickshell/battery-power-baseline"
+    readonly property string batteryBaselinePath: "/home/nxssie/.cache/quickshell/battery-power-baseline"
     property bool acOnline: false
     property string batteryPreferredProfile: "balanced"
     property bool powerProfilePreferenceLoaded: false
@@ -121,7 +124,7 @@ Scope {
     property bool powerPolicyInitialized: false
     property bool lowBatteryOverride: false
     property int brightnessBeforeLowBattery: -1
-    readonly property string powerProfilePath: "/home/sergio/.cache/quickshell/battery-power-profile"
+    readonly property string powerProfilePath: "/home/nxssie/.cache/quickshell/battery-power-profile"
     // Plugged in is not the same as charging: a full battery on AC reports
     // "Not charging", and the bar should not claim otherwise.
     readonly property bool batteryCharging: batteryStatus === "Charging"
@@ -169,7 +172,7 @@ Scope {
             batteryPreferredProfile = profile;
             if (!powerProfileSave.running) {
                 powerProfileSave.command = ["sh", "-c",
-                    "mkdir -p /home/sergio/.cache/quickshell; printf '%s\\n' \"$1\" > /home/sergio/.cache/quickshell/battery-power-profile",
+                    "mkdir -p /home/nxssie/.cache/quickshell; printf '%s\\n' \"$1\" > /home/nxssie/.cache/quickshell/battery-power-profile",
                     "quickshell", profile];
                 powerProfileSave.running = true;
             }
@@ -231,7 +234,7 @@ Scope {
     property int toastLimit: 3
     property var mutedNotificationApps: ({})
     property bool notificationMuteSavePending: false
-    readonly property string notificationMutePath: "/home/sergio/.local/state/quickshell/muted-notification-apps.json"
+    readonly property string notificationMutePath: "/home/nxssie/.local/state/quickshell/muted-notification-apps.json"
 
     // How long a toast stays up. expireTimeout is the client's request in ms
     // (0 = stay until dismissed, negative/unset = server's choice). Without
@@ -266,7 +269,7 @@ Scope {
         if (notificationMuteSave.running) return;
         notificationMuteSavePending = false;
         notificationMuteSave.command = ["sh", "-c",
-            "mkdir -p /home/sergio/.local/state/quickshell; printf '%s\\n' \"$1\" > /home/sergio/.local/state/quickshell/muted-notification-apps.json",
+            "mkdir -p /home/nxssie/.local/state/quickshell; printf '%s\\n' \"$1\" > /home/nxssie/.local/state/quickshell/muted-notification-apps.json",
             "quickshell", JSON.stringify(mutedNotificationApps)];
         notificationMuteSave.running = true;
     }
@@ -300,12 +303,21 @@ Scope {
     function isMailNotification(notification) {
         return /thunderbird/i.test((notification.desktopEntry || "") + " " + (notification.appName || ""));
     }
+    // KDE: no mail-toggle script; drive Thunderbird through the dock's
+    // window list. Click focuses it (or minimises it if already focused),
+    // launching it when it is not running; pending mail always just shows it.
+    function thunderbirdItem() {
+        const windows = DockState.windows.filter(w => /thunderbird/i.test(w.appId + " " + w.desktopFile));
+        return { key: "org.mozilla.Thunderbird", pinned: false, windows: windows };
+    }
     function toggleMail() {
         if (mailNotifications.length > 0) openMail();
-        else Quickshell.execDetached(["/home/sergio/.local/bin/mail-toggle"]);
+        else DockState.activate(thunderbirdItem());
     }
     function openMail() {
-        Quickshell.execDetached(["/home/sergio/.local/bin/mail-toggle", "--show"]);
+        const item = thunderbirdItem();
+        if (item.windows.length === 0) DockState.launch(item);
+        else Quickshell.execDetached([DockState.helper, "show", item.windows[0].id]);
         for (const notification of mailNotifications.slice()) notification.dismiss();
     }
 
@@ -314,12 +326,9 @@ Scope {
     }
 
     function runSessionAction(action) {
-        if (action === "lock") Quickshell.execDetached([
-            "quickshell", "--daemonize", "--no-duplicate", "--path",
-            "/home/sergio/.config/quickshell-lock"
-        ]);
+        if (action === "lock") Quickshell.execDetached(["loginctl", "lock-session"]);
         else if (action === "suspend") Quickshell.execDetached(["systemctl", "suspend"]);
-        else if (action === "logout") Quickshell.execDetached(["hyprctl", "dispatch", "exit"]);
+        else if (action === "logout") Quickshell.execDetached(["busctl", "--user", "call", "org.kde.Shutdown", "/Shutdown", "org.kde.Shutdown", "logout"]);
         else if (action === "restart") Quickshell.execDetached(["systemctl", "reboot"]);
         else if (action === "poweroff") Quickshell.execDetached(["systemctl", "poweroff"]);
     }
@@ -487,12 +496,23 @@ Scope {
         const saved = {};
         const vpnKinds = {};
         const activeNames = {};
+        let nord = null;
         let section = "";
 
         for (const line of payload.split("\n")) {
             if (line.startsWith("#WIFI")) { wifiEnabled = line.indexOf("enabled") >= 0; continue; }
-            if (line.startsWith("#")) { section = line.trim(); continue; }
+            if (line.startsWith("#")) {
+                section = line.trim();
+                if (section === "#NORD") nord = {};
+                continue;
+            }
             if (!line.trim()) continue;
+            if (section === "#NORD") {
+                // The CLI prefixes its output with spinner frames and \r.
+                const match = line.replace(/^.*\r/, "").match(/^\s*([A-Za-z ]+?):\s*(.*)$/);
+                if (match) nord[match[1].trim()] = match[2].trim();
+                continue;
+            }
             const fields = splitNmcli(line);
 
             if (section === "#APS") {
@@ -544,6 +564,17 @@ Scope {
             "kind": vpnKinds[name],
             "active": activeNames[name] === true
         }));
+        if (nord !== null) {
+            const connected = (nord["Status"] || "") === "Connected";
+            const place = [nord["City"], nord["Country"]].filter(part => part).join(", ");
+            vpnList = [{
+                "name": "NordVPN",
+                "kind": "nordvpn",
+                "active": connected,
+                "detail": connected ? (place || nord["Server"] || "") : "",
+                "country": connected ? (nord["Country"] || "") : ""
+            }].concat(vpnList);
+        }
         networkList = networks;
         networkBusy = false;
     }
@@ -555,11 +586,13 @@ Scope {
         networkActionNetwork = network || null;
         networkPasswordRetry = null;
         networkActionError = "";
+        networkActionOutput = "";
         networkActionProcess.command = args;
         networkActionProcess.running = true;
     }
 
     property string networkActionError: ""
+    property string networkActionOutput: ""
     property var networkActionNetwork: null
     property var networkPasswordRetry: null
     // `nmcli device wifi connect` creates a connection profile before it knows
@@ -592,8 +625,37 @@ Scope {
     }
 
     function toggleVpn(vpn) {
+        if (vpn.kind === "nordvpn") {
+            runNetworkAction(["nordvpn", vpn.active ? "disconnect" : "connect"],
+                             (vpn.active ? "Disconnecting " : "Connecting ") + vpn.name);
+            return;
+        }
         runNetworkAction(["nmcli", "connection", vpn.active ? "down" : "up", "id", vpn.name],
                          (vpn.active ? "Stopping " : "Starting ") + vpn.name);
+    }
+
+    // An empty target means "let NordVPN pick the fastest server". Connecting
+    // while already connected switches server without a disconnect first.
+    function connectNord(target) {
+        const args = ["nordvpn", "connect"];
+        if (target) args.push(target);
+        runNetworkAction(args, "Connecting NordVPN" + (target ? " to " + target.replace(/_/g, " ") : ""));
+    }
+
+    function loadNordCountries() {
+        if (nordCountries.length === 0 && !nordCountriesProcess.running)
+            nordCountriesProcess.running = true;
+    }
+
+    Process {
+        id: nordCountriesProcess
+        command: ["nordvpn", "countries"]
+        stdout: StdioCollector {
+            onStreamFinished: root.nordCountries = text.split(/[\s,]+/)
+                .map(entry => entry.replace(/^.*\r/, "").trim())
+                .filter(entry => /^[A-Za-z_]+$/.test(entry))
+                .sort()
+        }
     }
 
     function updateCapsLock(value) {
@@ -651,7 +713,7 @@ Scope {
     }
 
     Process {
-        command: ["sh", "-c", "cat /home/sergio/.local/state/quickshell/muted-notification-apps.json 2>/dev/null || printf '{}\\n'"]
+        command: ["sh", "-c", "cat /home/nxssie/.local/state/quickshell/muted-notification-apps.json 2>/dev/null || printf '{}\\n'"]
         running: true
         stdout: StdioCollector {
             onStreamFinished: {
@@ -782,13 +844,22 @@ Scope {
                 "ssid=$(nmcli -g 802-11-wireless.ssid connection show uuid \"$uuid\" 2>/dev/null); " +
                 "[ -n \"$ssid\" ] && printf '%s:%s\\n' \"$uuid\" \"$ssid\"; " +
             "done; " +
-            "echo '#ACTIVE'; nmcli -t -f NAME connection show --active"]
+            "echo '#ACTIVE'; nmcli -t -f NAME connection show --active; " +
+            // NordVPN runs its own daemon and tunnel outside NetworkManager,
+            // so its state only exists in its own CLI.
+            "command -v nordvpn >/dev/null 2>&1 && { echo '#NORD'; nordvpn status 2>/dev/null; }"]
         stdout: StdioCollector { onStreamFinished: root.applyNetworkScan(text) }
     }
 
     Process {
         id: networkActionProcess
-        stdout: StdioCollector {}
+        // nordvpn reports failures on stdout, not stderr.
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const lines = text.split(/[\r\n]/).map(line => line.trim()).filter(line => line.length > 1);
+                root.networkActionOutput = lines.length > 0 ? lines[lines.length - 1] : "";
+            }
+        }
         stderr: StdioCollector {
             onStreamFinished: root.networkActionError = text.trim().split("\n")[0]
         }
@@ -808,7 +879,9 @@ Scope {
                     Quickshell.execDetached([
                         "notify-send", "-u", "critical", "-a", "Network",
                         root.networkIntent.length > 0 ? root.networkIntent + " failed" : "Network action failed",
-                        root.networkActionError.length > 0 ? root.networkActionError : "nmcli exited with " + exitCode
+                        root.networkActionError.length > 0 ? root.networkActionError
+                            : root.networkActionOutput.length > 0 ? root.networkActionOutput
+                            : networkActionProcess.command[0] + " exited with " + exitCode
                     ]);
                 if (temporaryConnection.length > 0)
                     Quickshell.execDetached(["nmcli", "connection", "delete", "id", temporaryConnection]);
@@ -907,7 +980,7 @@ Scope {
     Process { id: powerProfileSave }
 
     Process {
-        command: ["sh", "-c", "cat /home/sergio/.cache/quickshell/battery-power-profile 2>/dev/null || printf 'balanced\\n'"]
+        command: ["sh", "-c", "cat /home/nxssie/.cache/quickshell/battery-power-profile 2>/dev/null || printf 'balanced\\n'"]
         running: true
         stdout: StdioCollector {
             onStreamFinished: {
@@ -941,7 +1014,7 @@ Scope {
     function saveBatteryBaseline() {
         if (batteryPowerBaseline <= 0 || batteryBaselineSave.running) return;
         batteryBaselineSave.command = ["sh", "-c",
-            "mkdir -p /home/sergio/.cache/quickshell; printf '%s\\n' \"$1\" > /home/sergio/.cache/quickshell/battery-power-baseline",
+            "mkdir -p /home/nxssie/.cache/quickshell; printf '%s\\n' \"$1\" > /home/nxssie/.cache/quickshell/battery-power-baseline",
             "quickshell", batteryPowerBaseline + "|" + Date.now()];
         batteryBaselineSave.running = true;
     }
@@ -1054,7 +1127,7 @@ Scope {
         }
     }
 
-    // RTX 4070. One long-lived nvidia-smi streaming a CSV line every 2.5 s,
+    // GPU (was RTX 4070 upstream; now AMD via sysfs). One long-lived nvidia-smi streaming a CSV line every 2.5 s,
     // instead of spawning it on every metrics tick.
     property bool gpuAvailable: false
     property int gpuPercent: 0
@@ -1067,8 +1140,15 @@ Scope {
     Process {
         id: gpuProcess
         running: true
-        command: ["nvidia-smi", "--query-gpu=utilization.gpu,memory.used,memory.total,temperature.gpu,power.draw",
-                  "--format=csv,noheader,nounits", "-lms", "2500"]
+        // AMD (amdgpu sysfs) instead of nvidia-smi: same CSV every 2.5 s,
+        // util %, VRAM used MiB, VRAM total MiB, edge temp C, power W.
+        command: ["sh", "-c",
+            "d=''; for c in /sys/class/drm/card*/device; do [ -f \"$c/gpu_busy_percent\" ] && { d=$c; break; }; done; " +
+            "[ -n \"$d\" ] || exit 1; h=$(ls -d \"$d\"/hwmon/hwmon* | head -n1); " +
+            "while :; do " +
+            "u=$(cat \"$d/gpu_busy_percent\"); mu=$(cat \"$d/mem_info_vram_used\"); mt=$(cat \"$d/mem_info_vram_total\"); " +
+            "t=$(cat \"$h/temp1_input\"); p=$(cat \"$h/power1_average\" 2>/dev/null || cat \"$h/power1_input\" 2>/dev/null || echo 0); " +
+            "echo \"$u, $((mu/1048576)), $((mt/1048576)), $((t/1000)), $((p/1000000))\"; sleep 2.5; done"]
         stdout: SplitParser {
             onRead: line => {
                 const fields = line.split(",").map(field => parseFloat(field));
@@ -1100,7 +1180,7 @@ Scope {
     function refreshUpdates() { if (!updatesProcess.running) updatesProcess.running = true; }
     Process {
         id: updatesProcess
-        command: ["sh", "-c", "checkupdates 2>/dev/null | wc -l; yay -Qua 2>/dev/null | wc -l"]
+        command: ["sh", "-c", "checkupdates 2>/dev/null | wc -l; paru -Qua 2>/dev/null | wc -l"]
         stdout: StdioCollector {
             onStreamFinished: {
                 const counts = text.trim().split("\n").map(line => parseInt(line));
@@ -1119,8 +1199,8 @@ Scope {
     }
     Process {
         id: updateProcess
-        command: ["kitty", "--title", "System update", "sh", "-c",
-                  "yay; echo; printf 'Done. Press Enter to close.'; read _"]
+        command: ["ghostty", "--title=System update", "-e", "sh", "-c",
+                  "paru; echo; printf 'Done. Press Enter to close.'; read _"]
         onExited: { root.updating = false; root.refreshUpdates(); }
     }
 
@@ -1174,5 +1254,174 @@ Scope {
     Process {
         id: localModelActionProcess
         onExited: root.refreshLocalModel()
+    }
+
+    // Docker: the bar block only exists while the daemon is up. Polls
+    // systemd first so a stopped daemon is never socket-activated by us.
+    // Two sections in one call: `docker ps` for the human status line, and
+    // `docker inspect` for the timestamps, since `docker ps` has no
+    // FinishedAt field. The sections are joined on the 12-character id.
+    property bool dockerActive: false
+    property var dockerContainers: []   // [{id, name, image, state, status, project, service, dir, configFiles, since}]
+    property string dockerError: ""
+    readonly property int dockerRunning: dockerContainers.filter(c => c.state === "running").length
+    function refreshDocker() { if (!dockerProcess.running) dockerProcess.running = true; }
+
+    function dockerTime(value) {
+        if (!value || value.indexOf("0001-") === 0) return 0;
+        // Go timestamps carry nanoseconds; Date.parse is happier with milliseconds.
+        const parsed = Date.parse(value.replace(/(\.\d{3})\d+/, "$1"));
+        return isNaN(parsed) ? 0 : parsed;
+    }
+
+    // Compose projects with their containers nested underneath. A project is
+    // idle from the last moment any of its containers stopped: that is what
+    // answers "how long since I last used this" and what makes it safe to
+    // prune. Standalone containers get their own group: there is no compose
+    // project to take down, but they can still be removed outright.
+    readonly property var dockerGroups: {
+        const now = Date.now();
+        const groups = new Map();
+        for (const container of dockerContainers) {
+            const key = container.project ? "p:" + container.project : "standalone";
+            let group = groups.get(key);
+            if (!group) {
+                group = {
+                    key: key,
+                    name: container.project || "No compose",
+                    compose: container.project !== "",
+                    containers: [],
+                    running: 0,
+                    dir: "",
+                    configFiles: "",
+                    since: 0
+                };
+                groups.set(key, group);
+            }
+            group.containers.push(container);
+            if (container.state === "running" || container.state === "paused"
+                    || container.state === "restarting") group.running++;
+            if (!group.dir && container.dir) group.dir = container.dir;
+            if (!group.configFiles && container.configFiles) group.configFiles = container.configFiles;
+            if (container.since > group.since) group.since = container.since;
+        }
+        const result = Array.from(groups.values());
+        for (const group of result) {
+            group.total = group.containers.length;
+            group.stopped = group.containers.filter(container =>
+                container.state !== "running" && container.state !== "paused"
+                && container.state !== "restarting").length;
+            group.idleMs = group.running > 0 ? 0 : Math.max(0, now - (group.since || now));
+            group.stale = group.idleMs >= 30 * 24 * 60 * 60 * 1000;
+            // A compose project can only be downed as a whole, and only when
+            // we know where its compose file lives. A standalone leftover
+            // container just needs rm, so it can be pruned even when another
+            // container in the same group is still running.
+            group.stoppable = group.compose
+                ? group.running === 0 && (group.dir !== "" || group.configFiles !== "")
+                : group.stopped > 0;
+        }
+        // Running first, then whatever has been stopped the longest: the top
+        // of the list is what you came here to clean up.
+        result.sort((a, b) => (b.running > 0) - (a.running > 0)
+                    || b.idleMs - a.idleMs
+                    || a.name.localeCompare(b.name));
+        return result;
+    }
+
+    Process {
+        id: dockerProcess
+        command: ["sh", "-c", "systemctl is-active --quiet docker.service || exit 3; "
+                  + "docker ps -a --format 'P\\t{{.ID}}\\t{{.Names}}\\t{{.Image}}\\t{{.State}}\\t{{.Status}}\\t"
+                  + "{{.Label \"com.docker.compose.project\"}}'; "
+                  + "ids=$(docker ps -aq); "
+                  // docker inspect does not expand "\t" in --format the way docker ps
+                  // does, so these are real tabs from the QML string escape.
+                  + "[ -n \"$ids\" ] && docker inspect --format 'I\t{{slice .Id 0 12}}\t{{.State.FinishedAt}}\t"
+                  + "{{.State.StartedAt}}\t{{.Created}}\t"
+                  + "{{index .Config.Labels \"com.docker.compose.project.working_dir\"}}\t"
+                  + "{{index .Config.Labels \"com.docker.compose.project.config_files\"}}\t"
+                  + "{{index .Config.Labels \"com.docker.compose.service\"}}' $ids; true"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const listed = [];
+                const details = ({});
+                for (const line of text.split("\n")) {
+                    if (!line.trim()) continue;
+                    const f = line.split("\t");
+                    if (f[0] === "P") {
+                        listed.push({ id: f[1], name: f[2] || "", image: f[3] || "",
+                                     state: f[4] || "", status: f[5] || "", project: f[6] || "" });
+                    } else if (f[0] === "I") {
+                        details[f[1]] = {
+                            finishedAt: f[2] || "", created: f[4] || "",
+                            dir: f[5] || "", configFiles: f[6] || "", service: f[7] || ""
+                        };
+                    }
+                }
+                const clean = value => !value || value === "<no value>" ? "" : value;
+                const active = state => state === "running" || state === "paused"
+                    || state === "restarting";
+                for (const row of listed) {
+                    const detail = details[row.id] || {};
+                    let since = root.dockerTime(detail.finishedAt);
+                    if (!since) since = root.dockerTime(detail.created);
+                    row.service = clean(detail.service);
+                    row.dir = clean(detail.dir);
+                    row.configFiles = clean(detail.configFiles);
+                    row.since = active(row.state) ? 0 : since;
+                }
+                listed.sort((a, b) => (a.state === "running" ? 0 : 1) - (b.state === "running" ? 0 : 1)
+                                      || a.project.localeCompare(b.project) || a.name.localeCompare(b.name));
+                root.dockerContainers = listed;
+            }
+        }
+        onExited: exitCode => {
+            root.dockerActive = exitCode === 0;
+            if (!root.dockerActive) root.dockerContainers = [];
+        }
+    }
+    Timer {
+        interval: 5000; running: true; repeat: true; triggeredOnStart: true
+        onTriggered: root.refreshDocker()
+    }
+    // start / stop / restart one container, then refresh.
+    function dockerAction(action, id) {
+        root.dockerError = "";
+        dockerActionProcess.command = ["docker", action, id];
+        dockerActionProcess.running = true;
+    }
+    // `docker compose down` for a project. Compose finds a project by its
+    // labels, so it works from any cwd, but it still needs the config files
+    // that defined it for interpolation and service definitions. Volumes are
+    // opt-in: they are the one part that cannot be recovered.
+    function dockerProjectDown(project, dir, configFiles, volumes) {
+        const command = ["docker", "compose"];
+        if (dir) command.push("--project-directory", dir);
+        for (const file of (configFiles || "").split(",")) {
+            if (file.trim()) command.push("-f", file.trim());
+        }
+        command.push("-p", project, "down");
+        if (volumes) command.push("--volumes");
+        root.dockerError = "";
+        dockerActionProcess.command = command;
+        dockerActionProcess.running = true;
+    }
+    // Containers with no compose project behind them. No --force: the panel
+    // only offers this for a group where nothing is running.
+    function dockerRemoveContainers(ids) {
+        if (!ids || ids.length === 0) return;
+        root.dockerError = "";
+        dockerActionProcess.command = ["docker", "rm"].concat(ids);
+        dockerActionProcess.running = true;
+    }
+    Process {
+        id: dockerActionProcess
+        stderr: StdioCollector {
+            onStreamFinished: {
+                if (text.trim()) root.dockerError = text.trim();
+            }
+        }
+        onExited: root.refreshDocker()
     }
 }

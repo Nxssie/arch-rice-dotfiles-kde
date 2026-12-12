@@ -14,7 +14,7 @@ import Quickshell.Io
 Singleton {
     id: root
 
-    readonly property string bin: "/home/sergio/.local/bin/nothing-ear"
+    readonly property string bin: "/home/nxssie/.local/bin/nothing-ear"
 
     property var state: ({})
 

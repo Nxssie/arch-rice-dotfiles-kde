@@ -104,7 +104,7 @@ Item {
         } else if (target) {
             target.launch();
         } else if (commandFallback) {
-            Quickshell.execDetached(["/home/sergio/.local/bin/launch-here", "sh", "-lc", applicationQuery.text]);
+            Quickshell.execDetached(["/home/nxssie/.local/bin/launch-here", "sh", "-lc", applicationQuery.text]);
             shell.closePanels();
         }
     }
@@ -374,10 +374,14 @@ Item {
                     cursorShape: Qt.PointingHandCursor
                     function launch() {
                         launcher.shell.recordLaunch(modelData);
+                        if (DockState.raiseHidden(modelData, modelData.id)) {
+                            launcher.shell.closePanels();
+                            return;
+                        }
                         // launch-here: windows open on this workspace even if you switch
                         // while the app loads.
                         Quickshell.execDetached({
-                            command: ["/home/sergio/.local/bin/launch-here"].concat(modelData.command),
+                            command: ["/home/nxssie/.local/bin/launch-here"].concat(modelData.command),
                             workingDirectory: modelData.workingDirectory
                         });
                         launcher.shell.closePanels();

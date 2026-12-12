@@ -15,8 +15,8 @@ import re
 from pathlib import Path
 
 HOME = Path.home()
-KITTY = HOME / ".config/kitty/current-theme.conf"
-HYPR = HOME / ".config/hypr/themes.d/current-theme.lua"
+KITTY = HOME / ".config/theme-switcher/current/kitty.conf"
+HYPR = HOME / ".config/theme-switcher/current/hyprland.lua"
 OUT = HOME / ".config/Vencord/settings/quickCss.css"
 BEGIN, END = "/* theme-switcher: begin (generated) */", "/* theme-switcher: end */"
 

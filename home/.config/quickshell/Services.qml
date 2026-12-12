@@ -46,7 +46,7 @@ Singleton {
     // special:cutoutcam. cutout-cam-panel shows / hides it (and starts the
     // service and the window when needed), same as the Stream Deck key.
     function openCam() {
-        Quickshell.execDetached(["/home/sergio/.local/bin/cutout-cam-panel"]);
+        Quickshell.execDetached(["/home/nxssie/.local/bin/cutout-cam-panel"]);
         settle.restart();
     }
     function openHex() {
@@ -96,7 +96,7 @@ Singleton {
     }
 
     Process {
-        command: ["/home/sergio/.local/bin/hex", "settings", "get", "dictation_hotkey"]
+        command: ["/home/nxssie/.local/bin/hex", "settings", "get", "dictation_hotkey"]
         running: true
         stdout: StdioCollector {
             onStreamFinished: {

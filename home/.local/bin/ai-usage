@@ -1,0 +1,449 @@
+#!/usr/bin/env python3
+"""Local stand-in for Hyperion's AI usage API, for the Quickshell panel.
+
+Prints one JSON object:
+  aiUsage: { providers: [{name, status, error, windows: [{label, usedPercent,
+             resetsAt, windowSeconds}]}], refreshedAt }
+  spend:   { days: [{date, providers: [{provider, tokens}]}],
+             providers: [{provider, label, tokens}] }   (last 30 days)
+
+Plan limits, same sources T3 Code uses (reverse engineered from its bundle):
+  1. T3's own caches (~/.t3/caches/*.json) when T3 refreshed them < T3_FRESH_MIN
+     ago, so nothing is fetched twice while T3 is running.
+  2. Otherwise fetched here, at most once per LIVE_TTL_MIN per provider, with
+     Retry-After backoff on 429:
+       Claude      GET api.anthropic.com/api/oauth/usage, Claude Code's OAuth
+                   token and the claude-cli headers (never refreshes the token)
+       Codex       `codex app-server` JSON-RPC account/rateLimits/read
+       OpenCode Go a throwaway `opencode serve`, GET /api/experimental/usage/limits
+  3. Codex falls back to the rate limits in its own session logs.
+  Tokens: Claude ~/.claude/projects/**/*.jsonl, Codex ~/.codex/sessions,
+          OpenCode ~/.local/share/opencode/opencode.db
+
+Tokens counted = fresh input + cache writes + output (cache reads excluded,
+they would dwarf everything else).
+"""
+import datetime as dt
+import glob
+import json
+import os
+import base64
+import secrets
+import socket
+import sqlite3
+import subprocess
+import time
+import urllib.error
+import urllib.request
+
+HOME = os.path.expanduser("~")
+# Quickshell / systemd may start us without the login shell's PATH; the CLIs
+# (claude, codex, opencode) live in mise.
+os.environ["PATH"] = os.pathsep.join([HOME + "/.local/share/mise/shims", HOME + "/.local/bin",
+                                      os.environ.get("PATH", "/usr/bin:/bin")])
+CACHE = os.path.join(os.environ.get("XDG_CACHE_HOME", HOME + "/.cache"), "ai-usage")
+DAYS = 30
+NOW = dt.datetime.now(dt.timezone.utc)
+CUTOFF = (dt.datetime.now() - dt.timedelta(days=DAYS + 1)).date().isoformat()
+
+
+def local_day(ts):
+    """ISO timestamp (Z or offset) or epoch ms -> local YYYY-MM-DD."""
+    if isinstance(ts, (int, float)):
+        d = dt.datetime.fromtimestamp(ts / 1000)
+    else:
+        d = dt.datetime.fromisoformat(ts.replace("Z", "+00:00")).astimezone()
+    return d.date().isoformat()
+
+
+def iso(epoch):
+    return dt.datetime.fromtimestamp(epoch, dt.timezone.utc).isoformat()
+
+
+def load_cache(name):
+    try:
+        with open(os.path.join(CACHE, name)) as f:
+            return json.load(f)
+    except Exception:
+        return {}
+
+
+def save_cache(name, data):
+    os.makedirs(CACHE, exist_ok=True)
+    tmp = os.path.join(CACHE, name + ".tmp")
+    with open(tmp, "w") as f:
+        json.dump(data, f)
+    os.replace(tmp, os.path.join(CACHE, name))
+
+
+def scan_files(cache_name, paths, parse):
+    """Per-file {day: tokens}, re-parsed only when a file's mtime/size changes."""
+    cache = load_cache(cache_name)
+    out, fresh = {}, {}
+    for path in paths:
+        try:
+            st = os.stat(path)
+        except OSError:
+            continue
+        key = f"{st.st_mtime_ns}:{st.st_size}"
+        entry = cache.get(path)
+        if not entry or entry.get("key") != key:
+            try:
+                entry = {"key": key, **parse(path)}
+            except Exception:
+                continue
+        fresh[path] = entry
+        for day, tokens in entry.get("days", {}).items():
+            out[day] = out.get(day, 0) + tokens
+    save_cache(cache_name, fresh)
+    return out, fresh
+
+
+# ---- Claude ----------------------------------------------------------------
+def parse_claude(path):
+    days, seen = {}, set()
+    with open(path, errors="replace") as f:
+        for line in f:
+            if '"usage"' not in line:
+                continue
+            try:
+                rec = json.loads(line)
+            except ValueError:
+                continue
+            msg = rec.get("message") or {}
+            usage = msg.get("usage")
+            if not usage or not rec.get("timestamp"):
+                continue
+            ident = (msg.get("id"), rec.get("requestId"))
+            if ident in seen:
+                continue
+            seen.add(ident)
+            tokens = (usage.get("input_tokens", 0) + usage.get("output_tokens", 0)
+                      + usage.get("cache_creation_input_tokens", 0))
+            day = local_day(rec["timestamp"])
+            days[day] = days.get(day, 0) + tokens
+    return {"days": days}
+
+
+STALE_MIN = 30
+KIND_SECONDS = {"session": 18000, "weekly": 604800, "monthly": 2592000}
+
+
+def t3_provider(name, cache_file, skip_ids=()):
+    """Plan windows exactly as T3 Code shows them, or None without a cache."""
+    try:
+        with open(os.path.join(HOME, ".t3/caches", cache_file)) as f:
+            limits = json.load(f).get("usageLimits") or {}
+    except Exception:
+        return None
+    windows = []
+    for w in limits.get("windows") or []:
+        if w.get("id") in skip_ids or w.get("kind") == "other":
+            continue
+        kind = w.get("kind", "")
+        secs = int(w.get("windowDurationMins") or 0) * 60 or KIND_SECONDS.get(kind, 0)
+        label = {"session": "5 hours", "weekly": "Weekly", "monthly": "Monthly"}.get(kind, w.get("label", ""))
+        # Model-scoped limits (e.g. "Weekly · Fable") only block that model:
+        # shown in the panel, ignored by the bar's headline number.
+        scoped = "·" in (w.get("label") or "") and not (w.get("label") or "").startswith("Go")
+        if scoped:
+            label = w.get("label")
+        windows.append({"label": label, "usedPercent": float(w.get("usedPercent", 0)),
+                        "resetsAt": w.get("resetsAt") or "", "windowSeconds": secs,
+                        "kind": kind, "scoped": scoped})
+    status, error = "ok", ""
+    age = 1e9
+    checked = limits.get("checkedAt")
+    if checked:
+        age = (NOW - dt.datetime.fromisoformat(checked.replace("Z", "+00:00"))).total_seconds()
+        if age > STALE_MIN * 60:
+            status, error = "stale", f"T3 last checked {int(age // 60)} min ago"
+    age = age if checked else 1e9
+    return {"name": name, "status": status, "error": error, "windows": windows,
+            "checkedAt": checked or "", "_age": age if checked else 1e9}
+
+
+
+# ---- Live fetchers (what T3 does when it refreshes) --------------------------
+T3_FRESH_MIN = float(os.environ.get("AI_USAGE_T3_FRESH_MIN", 6))
+LIVE_TTL_MIN = 5
+
+
+def win(label, kind, used, resets, secs=None, scoped=False):
+    return {"label": label, "usedPercent": max(0.0, min(100.0, float(used or 0))),
+            "resetsAt": resets or "", "windowSeconds": secs or KIND_SECONDS.get(kind, 0),
+            "kind": kind, "scoped": scoped}
+
+
+class RateLimited(Exception):
+    def __init__(self, retry_after):
+        self.retry_after = retry_after
+
+
+def http_json(url, headers):
+    req = urllib.request.Request(url, headers=headers)
+    try:
+        with urllib.request.urlopen(req, timeout=10) as r:
+            return json.load(r)
+    except urllib.error.HTTPError as e:
+        if e.code == 429:
+            try:
+                retry = int(e.headers.get("retry-after") or 0)
+            except ValueError:
+                retry = 0
+            raise RateLimited(max(retry, 900))
+        raise
+
+
+def claude_version():
+    try:
+        out = subprocess.run(["claude", "--version"], capture_output=True, text=True, timeout=10).stdout
+        return out.split()[0]
+    except Exception:
+        return "2.1.0"
+
+
+def fetch_claude():
+    with open(HOME + "/.claude/.credentials.json") as f:
+        oauth = json.load(f)["claudeAiOauth"]
+    if oauth.get("expiresAt", 0) / 1000 < time.time():
+        raise RuntimeError("Claude token expired, open Claude Code")
+    data = http_json("https://api.anthropic.com/api/oauth/usage", {
+        "Authorization": "Bearer " + oauth["accessToken"].strip(),
+        "anthropic-beta": "oauth-2025-04-20",
+        "User-Agent": f"claude-cli/{claude_version()} (external, cli)"})
+    windows = []
+    for key, label, kind in (("five_hour", "5 hours", "session"), ("seven_day", "Weekly", "weekly")):
+        w = data.get(key)
+        if w and w.get("utilization") is not None:
+            windows.append(win(label, kind, w["utilization"], w.get("resets_at")))
+    for lim in data.get("limits") or []:
+        model = ((lim.get("scope") or {}).get("model") or {}).get("display_name")
+        if lim.get("kind") == "weekly_scoped" and model and isinstance(lim.get("percent"), (int, float)):
+            windows.append(win(f"Weekly · {model}", "weekly", lim["percent"], lim.get("resets_at"), scoped=True))
+    return windows
+
+
+def fetch_codex():
+    p = subprocess.Popen(["codex", "app-server"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                         stderr=subprocess.DEVNULL, text=True)
+    try:
+        def send(o):
+            p.stdin.write(json.dumps(o) + "\n")
+            p.stdin.flush()
+        send({"id": 0, "method": "initialize", "params": {"clientInfo": {"name": "rice-usage", "version": "1.0"}}})
+        send({"method": "initialized"})
+        send({"id": 1, "method": "account/rateLimits/read", "params": None})
+        deadline = time.time() + 20
+        while time.time() < deadline:
+            line = p.stdout.readline()
+            if not line:
+                break
+            msg = json.loads(line)
+            if msg.get("id") != 1:
+                continue
+            if "error" in msg:
+                raise RuntimeError(str(msg["error"].get("message", "codex error"))[:80])
+            res = msg["result"]
+            rl = (res.get("rateLimitsByLimitId") or {}).get("codex") or res.get("rateLimits") or {}
+            windows = []
+            for key in ("primary", "secondary"):
+                w = rl.get(key)
+                if not w:
+                    continue
+                secs = int(w.get("windowDurationMins") or 0) * 60
+                kind = "weekly" if secs == 604800 else "session"
+                reset = w.get("resetsAt")
+                windows.append(win("Weekly" if kind == "weekly" else "5 hours", kind,
+                                   w.get("usedPercent"), iso(reset) if reset else "", secs))
+            return windows
+        raise RuntimeError("codex app-server did not answer")
+    finally:
+        p.kill()
+
+
+def fetch_opencode_go():
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    sock.close()
+    password = secrets.token_hex(16)
+    p = subprocess.Popen(["opencode", "serve", "--hostname=127.0.0.1", f"--port={port}"],
+                         env=dict(os.environ, OPENCODE_SERVER_PASSWORD=password),
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    auth = "Basic " + base64.b64encode(f"opencode:{password}".encode()).decode()
+    try:
+        deadline, last = time.time() + 30, None
+        while time.time() < deadline:
+            try:
+                body = http_json(f"http://127.0.0.1:{port}/api/experimental/usage/limits", {"Authorization": auth})
+                break
+            except (urllib.error.URLError, ConnectionError, OSError) as e:
+                last = e
+                time.sleep(0.5)
+        else:
+            raise RuntimeError(f"opencode serve did not answer ({last})")
+    finally:
+        p.terminate()
+        try:
+            p.wait(5)
+        except subprocess.TimeoutExpired:
+            p.kill()
+    go = (body.get("data") or {}).get("go")
+    if not go:
+        raise RuntimeError("no OpenCode Go subscription")
+    ms = lambda v: iso(v / 1000) if v else ""
+    return [win("5 hours", "session", go["rolling"]["percent"], ms(go["rolling"].get("resetsAt"))),
+            win("Weekly", "weekly", go["weekly"]["percent"], ms(go["weekly"].get("resetsAt"))),
+            win("Monthly", "monthly", go["monthly"]["percent"], ms(go["monthly"].get("resetsAt")))]
+
+
+def live_provider(name, cache_id, fetch):
+    """Cached live fetch: at most once per LIVE_TTL_MIN, honouring 429 backoff."""
+    cache = load_cache(f"live-{cache_id}.json")
+    now = time.time()
+    fresh = cache.get("fetchedAt", 0) > now - LIVE_TTL_MIN * 60
+    if fresh or cache.get("backoffUntil", 0) > now:
+        return cache.get("provider")
+    try:
+        provider = {"name": name, "status": "ok", "error": "", "windows": fetch(),
+                    "checkedAt": dt.datetime.now(dt.timezone.utc).isoformat()}
+        save_cache(f"live-{cache_id}.json", {"fetchedAt": now, "provider": provider})
+        return provider
+    except RateLimited as e:
+        old = cache.get("provider")
+        save_cache(f"live-{cache_id}.json", {**cache, "backoffUntil": now + e.retry_after})
+        if old:
+            return {**old, "status": "stale", "error": f"rate limited, retry in {e.retry_after // 60} min"}
+        return {"name": name, "status": "error", "error": "rate limited", "windows": []}
+    except Exception as e:
+        old = cache.get("provider")
+        # Failed attempts also wait a TTL, so a broken source is not hammered.
+        save_cache(f"live-{cache_id}.json", {**cache, "backoffUntil": now + LIVE_TTL_MIN * 60})
+        if old:
+            return {**old, "status": "stale", "error": str(e)[:80]}
+        return {"name": name, "status": "error", "error": str(e)[:80], "windows": []}
+
+
+def plan_provider(name, t3_file, cache_id, fetch, skip_ids=(), fallback=None):
+    t3 = t3_provider(name, t3_file, skip_ids)
+    if t3 and t3.pop("_age", 1e9) < T3_FRESH_MIN * 60 and t3["windows"]:
+        return t3
+    live = live_provider(name, cache_id, fetch)
+    if live and live.get("windows"):
+        return live
+    return fallback or live or t3 or {"name": name, "status": "no data", "error": "", "windows": []}
+
+
+# ---- Codex -----------------------------------------------------------------
+def parse_codex(path):
+    days, limits = {}, None
+    with open(path, errors="replace") as f:
+        for line in f:
+            if '"token_count"' not in line:
+                continue
+            try:
+                rec = json.loads(line)
+            except ValueError:
+                continue
+            payload = rec.get("payload") or {}
+            if payload.get("type") != "token_count":
+                continue
+            last = (payload.get("info") or {}).get("last_token_usage")
+            if last and rec.get("timestamp"):
+                tokens = (last.get("input_tokens", 0) - last.get("cached_input_tokens", 0)
+                          + last.get("output_tokens", 0))
+                day = local_day(rec["timestamp"])
+                days[day] = days.get(day, 0) + max(0, tokens)
+            if payload.get("rate_limits") and rec.get("timestamp"):
+                limits = {"at": rec["timestamp"], "rl": payload["rate_limits"]}
+    return {"days": days, "limits": limits}
+
+
+def codex_provider(entries):
+    provider = {"name": "Codex", "status": "ok", "error": "", "windows": []}
+    latest = None
+    for entry in entries.values():
+        lim = entry.get("limits")
+        if lim and (latest is None or lim["at"] > latest["at"]):
+            latest = lim
+    if not latest:
+        provider["status"] = "no data"
+        return provider
+    for key, label in (("primary", None), ("secondary", None)):
+        w = latest["rl"].get(key)
+        if not w:
+            continue
+        secs = int(w.get("window_minutes", 0)) * 60
+        label = "Weekly" if secs == 604800 else "5 hours" if secs == 18000 else f"{secs // 3600} h"
+        reset = w.get("resets_at") or 0
+        used = float(w.get("used_percent", 0))
+        if reset and reset < NOW.timestamp():
+            # Window rolled over since the last Codex run: nothing used yet.
+            used, reset = 0.0, 0
+        provider["windows"].append({
+            "label": label, "usedPercent": used,
+            "resetsAt": iso(reset) if reset else "", "windowSeconds": secs})
+    return provider
+
+
+# ---- OpenCode --------------------------------------------------------------
+def opencode_days():
+    days = {}
+    db = HOME + "/.local/share/opencode/opencode.db"
+    if not os.path.exists(db):
+        return days
+    con = sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=2)
+    try:
+        since = int((dt.datetime.now() - dt.timedelta(days=DAYS + 1)).timestamp() * 1000)
+        rows = con.execute(
+            "select time_created, json_extract(data,'$.tokens.input'), json_extract(data,'$.tokens.output'),"
+            " json_extract(data,'$.tokens.reasoning'), json_extract(data,'$.tokens.cache.write')"
+            " from session_message where time_created >= ? and data like '%\"tokens\"%'", (since,))
+        for created, i, o, r, w in rows:
+            day = local_day(created)
+            days[day] = days.get(day, 0) + (i or 0) + (o or 0) + (r or 0) + (w or 0)
+    finally:
+        con.close()
+    return days
+
+
+def main():
+    claude_paths = [p for p in glob.glob(HOME + "/.claude/projects/**/*.jsonl", recursive=True)
+                    if os.path.getmtime(p) > NOW.timestamp() - (DAYS + 1) * 86400]
+    codex_paths = [p for p in glob.glob(HOME + "/.codex/sessions/**/*.jsonl", recursive=True)
+                   if os.path.getmtime(p) > NOW.timestamp() - (DAYS + 1) * 86400]
+
+    claude_days, _ = scan_files("claude.json", claude_paths, parse_claude)
+    codex_days, codex_entries = scan_files("codex.json", codex_paths, parse_codex)
+    try:
+        oc_days = opencode_days()
+    except Exception:
+        oc_days = {}
+
+    series = [("claude", "Claude", claude_days), ("codex", "Codex", codex_days),
+              ("opencode", "OpenCode", oc_days)]
+    all_days = sorted({d for _, _, days in series for d in days if d >= CUTOFF})
+    spend = {
+        "days": [{"date": d, "providers": [{"provider": pid, "tokens": days.get(d, 0)}
+                                            for pid, _, days in series if days.get(d)]}
+                 for d in all_days],
+        "providers": [{"provider": pid, "label": label,
+                       "tokens": sum(v for d, v in days.items() if d >= CUTOFF)}
+                      for pid, label, days in series],
+    }
+    providers = [
+        plan_provider("Claude", "claudeAgent.json", "claude", fetch_claude),
+        # "individual" is Codex's monthly *credit* limit, not the plan.
+        plan_provider("Codex", "codex.json", "codex", fetch_codex, skip_ids=("individual",),
+                      fallback=codex_provider(codex_entries)),
+        plan_provider("OpenCode Go", "opencode.json", "opencode-go", fetch_opencode_go),
+    ]
+    for provider in providers:
+        provider.pop("_age", None)
+    print(json.dumps({"aiUsage": {"providers": providers, "refreshedAt": NOW.isoformat()},
+                      "spend": spend}))
+
+
+if __name__ == "__main__":
+    main()

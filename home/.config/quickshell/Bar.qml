@@ -2,7 +2,6 @@ import QtQuick
 import QtQuick.Layouts
 import Quickshell
 import Quickshell.Bluetooth
-import Quickshell.Hyprland
 import Quickshell.Services.SystemTray
 import Quickshell.Wayland
 import Quickshell.Widgets
@@ -20,14 +19,8 @@ Item {
     // This monitor's active workspace, so the bar never ends up with zero
     // pills when the screen idles on an empty workspace. -1 when the
     // monitors API is unavailable, which just keeps the old behaviour.
-    readonly property int activeWorkspaceId: {
-        const monitors = Hyprland.monitors.values;
-        for (const monitor of monitors) {
-            if (monitor.name === panel.screenName && monitor.activeWorkspace)
-                return monitor.activeWorkspace.id;
-        }
-        return -1;
-    }
+    // KDE: virtual desktops span every monitor, so this is unused.
+    readonly property int activeWorkspaceId: -1
     // DP-3 is 1080px wide after its 90° transform; the full module row
     // cannot fit there. Below the threshold only workspaces, the clock and
     // the two action buttons survive -- everything else stays reachable
@@ -65,19 +58,25 @@ Item {
     // The week is the budget that matters: the 5 h window refills on its own
     // and read as a scare right after a weekly reset ("80%" with the week at
     // 100%). Providers without a weekly window fall back to their tightest.
+    // KDE port: the headline is the tightest plan window (5 h, weekly or
+    // monthly), like T3 Code shows it; model-scoped windows don't count.
     function planRemaining(name) {
         const provider = (Hyperion.aiProviders || []).find(candidate =>
             (candidate.name || "").toLowerCase() === name.toLowerCase());
         if (!provider) return null;
-        let tightest = null, weekly = null;
+        let tightest = null;
         for (const window of provider.windows || []) {
+            if (window.scoped) continue;
             if (typeof window.usedPercent !== "number" || !isFinite(window.usedPercent)) continue;
             const remaining = Math.max(0, Math.min(100, 100 - window.usedPercent));
             if (tightest === null || remaining < tightest) tightest = remaining;
-            const label = (window.label || "").toLowerCase();
-            if (label === "weekly" || label === "7 days" || window.windowSeconds === 604800) weekly = remaining;
         }
-        return weekly !== null ? weekly : tightest;
+        return tightest;
+    }
+    function planStale(name) {
+        const provider = (Hyperion.aiProviders || []).find(candidate =>
+            (candidate.name || "").toLowerCase() === name.toLowerCase());
+        return !provider || provider.status !== "ok";
     }
 
     // Where each panel should emerge from.
@@ -85,6 +84,8 @@ Item {
     // The System panel grows out of the resource meters.
     readonly property alias systemAnchor: resourcesCluster
     readonly property alias localModelAnchor: localModelCluster
+    readonly property alias containersAnchor: containersCluster
+    readonly property alias batteryAnchor: batteryCluster
     readonly property alias networkAnchor: networkModule
     readonly property alias levelsAnchor: levelsCluster
     // No bell: the notification centre opens with a right-click on the gear
@@ -93,7 +94,7 @@ Item {
     readonly property alias sessionAnchor: settingsButton
     readonly property alias settingsAnchor: settingsButton
     readonly property alias clockAnchor: clockItem
-    readonly property alias launcherAnchor: archButton
+    readonly property alias launcherAnchor: distroButton
 
     property int border: 5
 
@@ -227,7 +228,21 @@ Item {
         width: 34; height: 32; radius: Theme.radiusSmall
         color: button.active ? Theme.alpha(Theme.accent, 0.16) : "transparent"
         Behavior on color { enabled: !Theme.switching; ColorAnimation { duration: Theme.durationEffects } }
+        // An SVG mark in its own colours instead of a font glyph (the distro
+        // logo). Rasterised at the button's real pixel size so it stays crisp.
+        property url image: ""
+        Image {
+            visible: button.image != ""
+            anchors.centerIn: parent
+            anchors.verticalCenterOffset: button.glyphOffset
+            width: button.glyphSize; height: button.glyphSize
+            sourceSize: Qt.size(button.glyphSize, button.glyphSize)
+            source: button.image
+            smooth: true
+            opacity: button.active || button.highlight ? 1 : 0.9
+        }
         Text {
+            visible: button.image == ""
             anchors.centerIn: parent
             anchors.verticalCenterOffset: button.glyphOffset
             text: button.glyph
@@ -268,7 +283,7 @@ Item {
             // wash, open is the accent surface.
             color: panel.shell.calendarOpen ? Theme.alpha(Theme.accent, 0.16) : "transparent"
             Behavior on color { enabled: !Theme.switching; ColorAnimation { duration: Theme.motionMicro } }
-            StateLayer { onClicked: panel.shell.toggleCalendar() }
+            StateLayer { onClicked: panel.shell.fromScreen(panel.screenName).toggleCalendar() }
             Column {
                 id: clockContent
                 anchors.centerIn: parent
@@ -341,16 +356,15 @@ Item {
                     acceptedButtons: Qt.LeftButton | Qt.RightButton
                     onClicked: mouse => {
                         if (mouse.button === Qt.RightButton || trayItem.modelData.onlyMenu) {
-                            if (trayItem.modelData.hasMenu)
-                                trayMenu.open();
+                            // KDE: the custom popup fights KWin's popup grabs and
+                            // comes up empty; use the app's native menu instead.
+                            if (trayItem.modelData.hasMenu) {
+                                const p = trayItem.mapToItem(null, 0, trayItem.height + 4);
+                                trayItem.modelData.display(trayItem.QsWindow.window, p.x, p.y);
+                            }
                         } else {
                             trayItem.modelData.activate();
                         }
-                    }
-                    TrayMenu {
-                        id: trayMenu
-                        menu: trayItem.modelData.menu
-                        anchor.item: trayItem
                     }
                     IconImage {
                         anchors.centerIn: parent
@@ -375,13 +389,13 @@ Item {
             // badge, only when there is something to install. Right-click
             // opens a terminal running yay; with nothing pending it re-checks.
             IconButton {
-                id: archButton
+                id: distroButton
                 Layout.alignment: Qt.AlignVCenter
                 width: 40
-                glyph: Icons.arch
-                glyphSize: 21
+                image: Qt.resolvedUrl("assets/cachyos.svg")
+                glyphSize: 24
                 active: panel.shell.launcherOpen && panel.shell.launcherMode === "applications"
-                onTriggered: panel.shell.toggleLauncher()
+                onTriggered: panel.shell.fromScreen(panel.screenName).toggleLauncher()
                 onSecondaryTriggered: panel.shellState.updatesTotal > 0
                     ? panel.shellState.runUpdates() : panel.shellState.refreshUpdates()
 
@@ -410,24 +424,13 @@ Item {
                 spacing: 5
                 Repeater {
                     model: ScriptModel {
-                        values: Hyprland.workspaces.values
-                            .filter(workspace => workspace.id > 0
-                                && (workspace.focused || workspace.toplevels.values.length > 0
-                                    || workspace.id === panel.activeWorkspaceId)
-                                // One bar per screen, one range per screen: only
-                                // this monitor's workspaces. The null guards
-                                // keep the old show-everything behaviour if the
-                                // monitor association is ever unavailable.
-                                && (panel.screenName.length === 0
-                                    || workspace.monitor == null
-                                    || workspace.monitor.name == null
-                                    || workspace.monitor.name === panel.screenName))
-                            .sort((left, right) => left.id - right.id)
+                        // KDE virtual desktops, all of them, on every screen.
+                        values: KdeDesktops.desktops
                     }
                     Rectangle {
                         id: workspace
                         required property var modelData
-                        readonly property bool active: workspace.modelData.focused
+                        readonly property bool active: workspace.modelData.id === KdeDesktops.current
                         width: workspace.active ? 30 : 24
                         height: 24
                         radius: Theme.radiusSmall
@@ -442,7 +445,7 @@ Item {
                             // Scoped ranges displayed by last digit: 1-10,
                             // 11-20 and 21-30 all read 1..9,0, matching the
                             // SUPER+1..0 keys that address them.
-                            text: workspace.modelData.id % 10
+                            text: (workspace.modelData.index + 1) % 10
                             color: workspace.active ? Theme.onAccent : Theme.textDim
                             font.family: Theme.fontMono
                             font.pixelSize: Theme.fontCaption
@@ -451,7 +454,7 @@ Item {
                         }
                         StateLayer {
                             rippleEnabled: false
-                            onClicked: workspace.modelData.activate()
+                            onClicked: KdeDesktops.activate(workspace.modelData.id)
                         }
                     }
                 }
@@ -537,12 +540,12 @@ Item {
                     id: aiCluster
                     visible: !panel.compact
                     active: panel.shell.aiOpen
-                    onTriggered: panel.shell.toggleAi()
+                    onTriggered: panel.shell.fromScreen(panel.screenName).toggleAi()
                     // The two plans that matter, by their own marks: each
                     // shows its weekly window's % left, turning amber and
                     // red as it runs down. Dimmed while Hyperion is degraded.
                     Repeater {
-                        model: ["Claude", "Codex"]
+                        model: ["Claude", "Codex", "OpenCode Go"]
                         Item {
                             id: plan
                             required property string modelData
@@ -550,7 +553,7 @@ Item {
                             visible: remaining !== null
                             implicitWidth: planRow.implicitWidth + 12
                             implicitHeight: 32
-                            opacity: Hyperion.degraded ? 0.45 : 1
+                            opacity: Hyperion.degraded || panel.planStale(modelData) ? 0.45 : 1
                             Row {
                                 id: planRow
                                 anchors.centerIn: parent
@@ -591,9 +594,9 @@ Item {
                 // loads, green while it holds the GPU.
                 Cluster {
                     id: localModelCluster
-                    visible: !panel.compact
+                    visible: false  // no local model on this machine (yet)
                     active: panel.shell.localModelOpen
-                    onTriggered: panel.shell.toggleLocalModel()
+                    onTriggered: panel.shell.fromScreen(panel.screenName).toggleLocalModel()
                     Item {
                         readonly property string state: panel.shellState.localModelState
                         readonly property color tone: state === "loaded" ? Theme.ok
@@ -624,13 +627,90 @@ Item {
                     }
                 }
 
+                // Docker: only while dockerd is up. Whale plus the number of
+                // running containers; opens the containers panel.
+                Cluster {
+                    id: containersCluster
+                    visible: !panel.compact && panel.shellState.dockerActive
+                    active: panel.shell.containersOpen
+                    onTriggered: panel.shell.fromScreen(panel.screenName).toggleContainers()
+                    Item {
+                        implicitWidth: dockerRow.implicitWidth + 16
+                        implicitHeight: 32
+                        Row {
+                            id: dockerRow
+                            anchors.centerIn: parent
+                            spacing: 6
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: "\uf308"   // docker
+                                color: panel.shellState.dockerRunning > 0 ? Theme.textDim : Theme.textFaint
+                                font.family: Theme.fontIcon; font.pixelSize: 17
+                            }
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: panel.shellState.dockerRunning
+                                color: panel.shellState.dockerRunning > 0 ? Theme.text : Theme.textFaint
+                                font.family: Theme.fontMono; font.pixelSize: Theme.fontLabel; font.weight: Font.DemiBold
+                            }
+                        }
+                    }
+                }
+
+                // Peripheral batteries: the mouse, the headset, anything else
+                // that reports a level, most urgent first. The mark names the
+                // device, the number is its charge. Absent when nothing
+                // reports one, which is the normal state on a wired-only
+                // desktop.
+                Cluster {
+                    id: batteryCluster
+                    visible: !panel.compact && DeviceBattery.ranked.length > 0
+                    active: panel.shell.batteryOpen
+                    onTriggered: panel.shell.fromScreen(panel.screenName).toggleBattery()
+                    Repeater {
+                        model: DeviceBattery.ranked.slice(0, 3)
+                        Item {
+                            id: batteryDevice
+                            required property var modelData
+                            readonly property color tone: modelData.charging
+                                ? Theme.accentText : DeviceBattery.tone(modelData.percent)
+                            implicitWidth: batteryRow.implicitWidth + 10
+                            implicitHeight: 32
+                            Row {
+                                id: batteryRow
+                                anchors.centerIn: parent
+                                spacing: 5
+                                Text {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: {
+                                        const mark = DeviceBattery.kindGlyph(batteryDevice.modelData.kind);
+                                        return mark.length > 0 ? mark
+                                            : Icons.battery(batteryDevice.modelData.percent);
+                                    }
+                                    color: batteryDevice.tone
+                                    font.family: Theme.fontIcon; font.pixelSize: 15
+                                }
+                                Text {
+                                    readonly property bool known: DeviceBattery.known(batteryDevice.modelData)
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: known ? batteryDevice.modelData.percent + "%" : Icons.bolt
+                                    color: batteryDevice.tone
+                                    font.family: known ? Theme.fontMono : Theme.fontIcon
+                                    font.pixelSize: known ? Theme.fontLabel : 13
+                                    font.weight: Font.DemiBold
+                                }
+                            }
+                        }
+                    }
+                }
+
                 // Resource meters: CPU, RAM, GPU as three slim bars, no
                 // numbers. Dim at rest, amber from 70 %, red from 90 %.
                 Cluster {
                     id: resourcesCluster
                     visible: !panel.compact
                     active: panel.shell.systemOpen
-                    onTriggered: panel.shell.toggleSystem()
+                    onTriggered: panel.shell.fromScreen(panel.screenName).toggleSystem()
                     Item {
                         implicitWidth: 34
                         implicitHeight: 32
@@ -668,7 +748,7 @@ Item {
                     id: networkModule
                     visible: !panel.compact
                     active: panel.shell.networkOpen
-                    onTriggered: panel.shell.toggleNetwork()
+                    onTriggered: panel.shell.fromScreen(panel.screenName).toggleNetwork()
                     Item {
                         readonly property string state: panel.shellState.connectivity
                         implicitWidth: 34
@@ -689,7 +769,7 @@ Item {
                     id: levelsCluster
                     visible: !panel.compact
                     active: panel.shell.levelsOpen
-                    onTriggered: panel.shell.toggleLevels()
+                    onTriggered: panel.shell.fromScreen(panel.screenName).toggleLevels()
                     // The glyph carries the level, the number is exact. Scroll
                     // to adjust; the block itself opens the Audio panel.
                     Item {
@@ -736,10 +816,10 @@ Item {
                         glyphOffset: 1.5
                         active: panel.shell.settingsOpen || panel.shell.sessionOpen
                             || panel.shell.notificationsOpen
-                        onTriggered: panel.shell.toggleSettings()
+                        onTriggered: panel.shell.fromScreen(panel.screenName).toggleSettings()
                         // The bell's old job: right-click opens the
                         // notification centre down the right edge.
-                        onSecondaryTriggered: panel.shell.toggleNotifications()
+                        onSecondaryTriggered: panel.shell.fromScreen(panel.screenName).toggleNotifications()
 
                         // Something is waiting in the notification centre.
                         // Grey while Quiet is on.

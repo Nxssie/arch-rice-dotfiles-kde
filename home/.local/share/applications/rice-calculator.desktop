@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Rice: calculator
+Exec=qs ipc call shell calculator
+NoDisplay=true
+X-KDE-GlobalAccel-CommandShortcut=true

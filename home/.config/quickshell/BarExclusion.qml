@@ -8,8 +8,8 @@ import Quickshell.Wayland
 Scope {
     id: root
     required property var screen
-    property int border: 12
-    property int barHeight: 46
+    property int border: 0
+    property int barHeight: 38
 
     component Zone: PanelWindow {
         screen: root.screen

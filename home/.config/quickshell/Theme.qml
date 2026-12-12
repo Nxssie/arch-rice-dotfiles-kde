@@ -13,7 +13,7 @@ import Quickshell.Io
 Singleton {
     id: root
 
-    readonly property string themeRoot: "/home/sergio/.config/theme-switcher/themes"
+    readonly property string themeRoot: "/home/nxssie/.config/theme-switcher/themes"
     property string name: "RedDark"
 
     // A theme switch is a cut, not a crossfade: every colour Behavior in the
@@ -192,13 +192,13 @@ Singleton {
 
     // ---- Decorative art per theme (launcher band, settings coin) ----------
     readonly property var artByTheme: ({
-        "RedDark": "/home/sergio/Pictures/wallpapers/red/art.webp",
-        "BlueDark": "/home/sergio/Pictures/wallpapers/blue/art.webp",
-        "ForestGreen": "/home/sergio/Pictures/wallpapers/green/art.webp",
-        "SunsetWarm": "/home/sergio/Pictures/wallpapers/neutral/art.webp",
-        "Catppuccin": "/home/sergio/Pictures/wallpapers/catppuccin/art.webp",
-        "CyberPunk": "/home/sergio/Pictures/wallpapers/cyberpunk/art.webp",
-        "YoRHa": "/home/sergio/Pictures/wallpapers/yorha/art.webp"
+        "RedDark": "/home/nxssie/Pictures/wallpapers/red/art.webp",
+        "BlueDark": "/home/nxssie/Pictures/wallpapers/blue/art.webp",
+        "ForestGreen": "/home/nxssie/Pictures/wallpapers/green/art.webp",
+        "SunsetWarm": "/home/nxssie/Pictures/wallpapers/neutral/art.webp",
+        "Catppuccin": "/home/nxssie/Pictures/wallpapers/catppuccin/art.webp",
+        "CyberPunk": "/home/nxssie/Pictures/wallpapers/cyberpunk/art.webp",
+        "YoRHa": "/home/nxssie/Pictures/wallpapers/yorha/art.webp"
     })
     readonly property url art: artByTheme[name] ? "file://" + artByTheme[name] : ""
     readonly property url wallpaper: "file://" + themeRoot + "/" + name + "/wallpaper.png"
@@ -265,7 +265,7 @@ Singleton {
         id: themeProcess
         running: true
         command: ["sh", "-c",
-            "p=$(readlink -f \"$HOME/.config/kitty/current-theme.conf\" 2>/dev/null); " +
+            "p=$(readlink -f \"$HOME/.config/theme-switcher/current/kitty.conf\" 2>/dev/null); " +
             "[ -f \"$p\" ] || p=\"" + root.themeRoot + "/RedDark/kitty.conf\"; " +
             "d=$(dirname \"$p\"); " +
             "echo \"HYPERION_THEME=$(basename \"$d\")\"; cat \"$p\"; " +

@@ -1,0 +1,5 @@
+[Desktop Entry]
+Type=Application
+Name=Rice Quickshell
+Exec=sh -c '/home/nxssie/.config/quickshell/build-shaders.sh; exec env LANG=en_US.UTF-8 quickshell --no-duplicate --path /home/nxssie/.config/quickshell'
+X-KDE-autostart-phase=2

@@ -1,6 +1,5 @@
 import QtQuick
 import Quickshell
-import Quickshell.Hyprland
 import Quickshell.Wayland
 
 // One surface per screen holding the bar and every panel.
@@ -27,10 +26,10 @@ PanelWindow {
     // the cursor across monitors costs nothing. Falls back to true when the
     // focused monitor is unknown so a missing signal cannot silence it.
     readonly property bool isFocusedScreen: {
-        const monitor = Hyprland.focusedMonitor;
-        if (monitor == null || monitor.name == null || monitor.name.length === 0)
-            return true;
-        return screen.name === monitor.name;
+        // KDE: no focused-monitor API; use the screen of the active window.
+        const name = DockState.activeOutput;
+        if (!name) return true;
+        return screen.name === name;
     }
 
     // Latched focus. Panels present here: the screen is claimed when a panel
@@ -47,7 +46,7 @@ PanelWindow {
     readonly property bool isToastScreen: drawer.screen.name === drawer.toastScreenName
 
     // The one knob for how much room the shell frames the desktop with.
-    property int border: 12
+    property int border: 0
     property var activePanel: null
 
     // ---- The shell's one animated form --------------------------------
@@ -221,6 +220,22 @@ PanelWindow {
         presenting: drawer.isPanelScreen
         anchorItem: bar.localModelAnchor
     }
+    ContainersPanel {
+        shellState: drawer.shellState
+        shell: drawer.shell
+        host: drawer
+        border: drawer.border
+        presenting: drawer.isPanelScreen
+        anchorItem: bar.containersAnchor
+    }
+    BatteryPanel {
+        shellState: drawer.shellState
+        shell: drawer.shell
+        host: drawer
+        border: drawer.border
+        presenting: drawer.isPanelScreen
+        anchorItem: bar.batteryAnchor
+    }
     NotificationCenter {
         shellState: drawer.shellState
         shell: drawer.shell
@@ -244,6 +259,10 @@ PanelWindow {
         border: drawer.border
         presenting: drawer.isPanelScreen
         anchorItem: bar.sessionAnchor
+    }
+    ShortcutsPanel {
+        shell: drawer.shell
+        presenting: drawer.isPanelScreen
     }
 
     Launcher {

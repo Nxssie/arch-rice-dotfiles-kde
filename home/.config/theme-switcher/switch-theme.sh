@@ -22,7 +22,8 @@ if [ ! -d "$THEME_DIR" ]; then
 fi
 
 echo "Switching to theme: $THEME_NAME"
-mkdir -p "$HOME/.config/hypr/themes.d" "$HOME/.config/kitty" "$HOME/.config/tmux"
+CUR="$HOME/.config/theme-switcher/current"
+mkdir -p "$CUR" "$HOME/.config/tmux" "$HOME/.config/ghostty/themes"
 
 # Helper function to safely symlink files
 safe_link() {
@@ -39,49 +40,39 @@ safe_link() {
     fi
 }
 
-# Wallpaper
+# Wallpaper (KDE Plasma)
 echo "Setting wallpaper..."
 WALLPAPER=""
 for ext in jpg jpeg png; do
     if [ -f "$THEME_DIR/wallpaper.$ext" ]; then
-        WALLPAPER="$THEME_DIR/wallpaper.$ext"
+        WALLPAPER=$(readlink -f "$THEME_DIR/wallpaper.$ext")
         break
     fi
 done
-
-if [ -n "$WALLPAPER" ]; then
-    if command -v awww >/dev/null 2>&1; then
-        # Guarded so a transient awww failure can't abort the whole switch
-        if awww img "$WALLPAPER" \
-            --transition-type wipe \
-            --transition-angle 30 \
-            --transition-duration 0.8 \
-            --transition-fps 60; then
-            echo "  ✓ Wallpaper set"
-        else
-            echo "  ✗ awww failed, continuing"
-        fi
-    else
-        echo "  ✗ awww not installed, skipping wallpaper"
-    fi
+if [ -n "$WALLPAPER" ] && command -v plasma-apply-wallpaperimage >/dev/null 2>&1; then
+    plasma-apply-wallpaperimage "$WALLPAPER" >/dev/null 2>&1 && echo "  ✓ Wallpaper set" || echo "  ✗ plasma-apply-wallpaperimage failed, continuing"
 else
-    echo "  ✗ No wallpaper found"
+    echo "  ✗ No wallpaper or plasma-apply-wallpaperimage missing"
 fi
 
-# Kitty
-echo "Configuring kitty..."
-if safe_link "$THEME_DIR/kitty.conf" "$HOME/.config/kitty/current-theme.conf"; then
-    if command -v pkill >/dev/null 2>&1; then
-        pkill -x -SIGUSR1 kitty 2>/dev/null || true
-    fi
-fi
+# Colour sources read by the shell and the *-theme-sync scripts
+echo "Linking theme colours..."
+safe_link "$THEME_DIR/kitty.conf" "$CUR/kitty.conf" || true
+safe_link "$THEME_DIR/hyprland.lua" "$CUR/hyprland.lua" || true
 
-# Hyprland
-echo "Configuring hyprland..."
-if safe_link "$THEME_DIR/hyprland.lua" "$HOME/.config/hypr/themes.d/current-theme.lua"; then
-    if command -v hyprctl >/dev/null 2>&1; then
-        hyprctl reload >/dev/null 2>&1 && echo "  ✓ Hyprland reloaded" || echo "  · Hyprland not running, it will pick the theme up at login"
-    fi
+# Ghostty: generated from the theme's kitty.conf palette
+echo "Configuring ghostty..."
+if [ -f "$THEME_DIR/kitty.conf" ]; then
+    awk '
+        $1=="background" {print "background = " $2}
+        $1=="foreground" {print "foreground = " $2}
+        $1=="cursor" {print "cursor-color = " $2}
+        $1=="selection_background" {print "selection-background = " $2}
+        $1=="selection_foreground" {print "selection-foreground = " $2}
+        $1 ~ /^color[0-9]+$/ {n=substr($1,6); print "palette = " n "=" $2}
+    ' "$THEME_DIR/kitty.conf" > "$HOME/.config/ghostty/themes/rice-current"
+    pkill -x -USR2 ghostty 2>/dev/null || true
+    echo "  ✓ Ghostty theme written (rice-current)"
 fi
 
 # tmux — per-theme file is a pure @c-* palette; layout lives once in
@@ -103,37 +94,6 @@ if safe_link "$THEME_DIR/tmux.conf" "$HOME/.config/tmux/current-theme.conf"; the
         echo "  ✓ tmux reloaded"
     fi
 fi
-
-# GTK apps (Thunar, Firefox, anything not Qt). GTK has no accent-colour
-# concept we can drive per theme, so follow the theme's light/dark instead:
-# that is the difference that actually reads wrong when it is missing.
-echo "Configuring GTK..."
-GTK_VARIANT="dark"
-GTK_ICONS="Papirus-Dark"
-# YoRHa is light-by-design (sepia paper) but its name says nothing about it.
-case "$THEME_NAME" in
-    *Light*|*light*|YoRHa) GTK_VARIANT="light"; GTK_ICONS="Papirus-Light" ;;
-esac
-if [ "$GTK_VARIANT" = "light" ]; then
-    GTK_THEME_NAME="adw-gtk3"
-    GTK_PREFER_DARK=0
-else
-    GTK_THEME_NAME="adw-gtk3-dark"
-    GTK_PREFER_DARK=1
-fi
-
-for gtkdir in "$HOME/.config/gtk-3.0" "$HOME/.config/gtk-4.0"; do
-    [ -f "$gtkdir/settings.ini" ] || continue
-    sed -i         -e "s/^gtk-theme-name=.*/gtk-theme-name=$GTK_THEME_NAME/"         -e "s/^gtk-icon-theme-name=.*/gtk-icon-theme-name=$GTK_ICONS/"         -e "s/^gtk-application-prefer-dark-theme=.*/gtk-application-prefer-dark-theme=$GTK_PREFER_DARK/"         "$gtkdir/settings.ini"
-done
-
-# GSettings for apps that read it rather than settings.ini.
-if command -v gsettings >/dev/null 2>&1; then
-    gsettings set org.gnome.desktop.interface gtk-theme "$GTK_THEME_NAME" 2>/dev/null || true
-    gsettings set org.gnome.desktop.interface icon-theme "$GTK_ICONS" 2>/dev/null || true
-    gsettings set org.gnome.desktop.interface color-scheme         "$([ "$GTK_VARIANT" = "light" ] && echo prefer-light || echo prefer-dark)" 2>/dev/null || true
-fi
-echo "  ✓ GTK set to $GTK_THEME_NAME with $GTK_ICONS"
 
 # Brave (Omarchy-style live theming via managed policy): brave-theme-sync is
 # the single owner of the color policy. It blends the theme accent
