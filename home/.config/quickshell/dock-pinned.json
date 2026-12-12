@@ -1,5 +1,6 @@
 [
-  "helium",
   "com.mitchellh.ghostty",
-  "org.kde.dolphin"
+  "org.kde.dolphin",
+  "helium",
+  "com.t3tools.t3code"
 ]
