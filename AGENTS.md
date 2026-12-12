@@ -33,8 +33,11 @@ file here changes the live desktop. Talk to the owner in Spanish.
 
 ## Upstream
 
-Remote `upstream` is GodGMN's repo. The KDE commit sits on top of the
-6 Dec 2026 snapshot, so `git merge upstream/main` brings in everything later.
-Drop Hyprland-only files (`hypr/`, `quickshell-lock/`, `quickshell-idle/`,
-`hypr-*`, `keyboard-toggle`, `screenshot-area`, `wallpaper-restore`); port
-Quickshell changes by hand where they touch Hyprland APIs.
+Remote `upstream` is GodGMN's repo, last merged at `8eb8a0b` (12 Dec 2026),
+so `git merge upstream/main` brings in everything later. Drop Hyprland-only
+files (`hypr/`, `quickshell-lock/`, `quickshell-idle/`, `examples/`, `hypr-*`,
+`keyboard-toggle`, `screenshot-area`, `wallpaper-restore`, `tools/emoji-insert`),
+the owner-only `ContentionBox*`, and their rsync installer (`packages.txt`,
+`restore.py`, `tests/install.sh`); keep our symlink `install.sh`. Port
+Quickshell changes by hand where they touch Hyprland APIs. Work in a separate
+worktree: this checkout is the live desktop.
