@@ -12,7 +12,7 @@ Popover {
     property double now: Date.now()
 
     // Every provider gets a ring tile, main plans first.
-    readonly property var preferredOrder: ["claude", "codex", "gemini", "claude (antigravity)", "opencode go", "glm"]
+    readonly property var preferredOrder: ["claude", "codex", "gemini", "claude (antigravity)", "opencode go", "glm", "nan"]
     readonly property var orderedProviders: providers
         .map((provider, index) => ({ provider, index }))
         .sort((a, b) => rankOf(a) - rankOf(b) || a.index - b.index)

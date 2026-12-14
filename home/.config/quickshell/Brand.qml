@@ -21,6 +21,7 @@ Singleton {
         if (n.includes("codex") || n.includes("openai") || n.includes("gpt")) return "codex";
         if (n.includes("gemini") || n.includes("google")) return "gemini";
         if (n.includes("opencode") && !n.includes("zen")) return "opencode-go";
+        if (n === "nan" || n.startsWith("nan ") || n.includes("nan.builders")) return "nan";
         if (n.includes("glm") || n.includes("z.ai") || n.includes("zai") || n.includes("zhipu")) return "glm";
         return "";
     }
@@ -29,6 +30,7 @@ Singleton {
         const key = keyOf(name);
         if (key === "claude" || key === "antigravity-claude") return claude;
         if (key === "gemini") return gemini;
+        if (key === "nan") return Theme.accent;
         if (key.length > 0) return mono;
         return Theme.accent;
     }
