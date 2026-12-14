@@ -58,6 +58,8 @@ fi
 # Colour sources read by the shell and the *-theme-sync scripts
 echo "Linking theme colours..."
 safe_link "$THEME_DIR/kitty.conf" "$CUR/kitty.conf" || true
+# Theme.qml reads this to load the exact palette before its first frame.
+printf '%s\n' "$THEME_NAME" > "$CUR/name"
 safe_link "$THEME_DIR/hyprland.lua" "$CUR/hyprland.lua" || true
 
 # Ghostty: generated from the theme's kitty.conf palette
