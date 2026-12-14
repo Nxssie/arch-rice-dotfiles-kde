@@ -79,6 +79,11 @@ if [ -f /usr/share/fonts/noto/Noto-3D-192.ttf ]; then
     systemctl --user enable --now noto-3d-cbdt.path noto-3d-cbdt.service >/dev/null 2>&1 ||
         echo "warning: could not enable noto-3d-cbdt (systemctl --user status noto-3d-cbdt)"
 fi
+# Hex voice dictation (hex-bin), ready from login: the bar mic reads its state.
+if [ -f /usr/lib/systemd/user/hex.service ]; then
+    systemctl --user enable hex.service >/dev/null 2>&1 ||
+        echo "warning: could not enable hex.service (systemctl --user status hex)"
+fi
 echo "Installed. Backups (if any): $BK"
 echo "New global shortcut? ~/.local/bin/rice-shortcuts bind <file>.desktop Meta+X"
 echo "Do NOT restart app-rice\\x2dquickshell@autostart.service (kills apps in its cgroup)."
