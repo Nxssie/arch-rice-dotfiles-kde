@@ -634,6 +634,59 @@ Item {
                     }
                 }
 
+                // Hex dictation: only while it records or transcribes. Red
+                // and pulsing while the mic is open, amber while the words
+                // are still being transcribed. Click stops (and transcribes),
+                // right click discards the dictation.
+                Cluster {
+                    id: hexCluster
+                    visible: panel.shellState.hexBusy
+                    onTriggered: panel.shellState.hexStop()
+                    Item {
+                        readonly property bool recording: panel.shellState.hexCapture === "recording"
+                            || panel.shellState.hexMeeting
+                        implicitWidth: hexRow.implicitWidth + 14
+                        implicitHeight: 32
+                        Row {
+                            id: hexRow
+                            anchors.centerIn: parent
+                            spacing: 6
+                            Text {
+                                id: hexGlyph
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: Icons.mic
+                                color: hexRow.parent.recording ? Theme.critical : Theme.warn
+                                font.family: Theme.fontIcon; font.pixelSize: 16
+                                Behavior on color { enabled: !Theme.switching; ColorAnimation { duration: Theme.durationEffects } }
+                                property real pulse: 1
+                                opacity: pulse
+                                SequentialAnimation on pulse {
+                                    running: hexCluster.visible
+                                    loops: Animation.Infinite
+                                    onRunningChanged: if (!running) hexGlyph.pulse = 1
+                                    NumberAnimation { to: 0.4; duration: 650; easing.type: Easing.InOutSine }
+                                    NumberAnimation { to: 1; duration: 650; easing.type: Easing.InOutSine }
+                                }
+                            }
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: panel.shellState.hexMeeting ? "meeting"
+                                    : hexRow.parent.recording ? "listening" : "transcribing"
+                                color: Theme.textSoft
+                                font.family: Theme.fontSans; font.pixelSize: Theme.fontCaption; font.weight: Font.Medium
+                            }
+                        }
+                        // Under the cluster's StateLayer for left clicks, this
+                        // one only takes the right button.
+                        MouseArea {
+                            anchors.fill: parent
+                            acceptedButtons: Qt.RightButton
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: panel.shellState.hexCancel()
+                        }
+                    }
+                }
+
                 // Docker: only while dockerd is up. Whale plus the number of
                 // running containers; opens the containers panel.
                 Cluster {

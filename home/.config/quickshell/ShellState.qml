@@ -1346,6 +1346,64 @@ Scope {
         onExited: root.refreshLocalModel()
     }
 
+    // Hex (voice dictation): the bar shows a mic only while it records or
+    // transcribes. `hex status --json` asks the running app over its socket
+    // (~20 ms) and exits 3 when Hex is not running; it never launches it.
+    // Polled fast while Hex runs so a hold-to-talk press shows up at once,
+    // slowly otherwise.
+    property bool hexRunning: false
+    property string hexCapture: "idle"     // idle | recording | transcribing ...
+    property string hexRecording: ""       // what records: "dictation", ...
+    property int hexPending: 0             // dictations still transcribing
+    property bool hexMeeting: false        // a meeting is being recorded
+    readonly property bool hexBusy: hexCapture !== "idle" || hexPending > 0 || hexMeeting
+    Process {
+        id: hexStatusProcess
+        command: ["hex", "status", "--json"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try {
+                    const status = JSON.parse(text);
+                    const capture = status.capture || {};
+                    root.hexCapture = capture.state || "idle";
+                    root.hexRecording = capture.recording || "";
+                    root.hexPending = capture.pending_jobs || 0;
+                    root.hexMeeting = !!status.meeting && status.meeting.state !== "idle";
+                } catch (e) {
+                    root.hexCapture = "idle";
+                }
+            }
+        }
+        onExited: exitCode => {
+            root.hexRunning = exitCode === 0;
+            if (!root.hexRunning) {
+                root.hexCapture = "idle";
+                root.hexPending = 0;
+                root.hexMeeting = false;
+            }
+        }
+    }
+    Timer {
+        interval: root.hexRunning ? 400 : 5000
+        running: true; repeat: true; triggeredOnStart: true
+        onTriggered: if (!hexStatusProcess.running) hexStatusProcess.running = true
+    }
+    // Click on the bar mic: finish what is recording. Right click: discard a
+    // dictation (a meeting has no cancel, only stop).
+    function hexStop() {
+        hexActionProcess.command = hexMeeting && hexRecording !== "dictation"
+            ? ["hex", "meetings", "stop"] : ["hex", "dictation", "stop"];
+        hexActionProcess.running = true;
+    }
+    function hexCancel() {
+        hexActionProcess.command = ["hex", "dictation", "cancel"];
+        hexActionProcess.running = true;
+    }
+    Process {
+        id: hexActionProcess
+        onExited: if (!hexStatusProcess.running) hexStatusProcess.running = true
+    }
+
     // Docker: the bar block only exists while the daemon is up. Polls
     // systemd first so a stopped daemon is never socket-activated by us.
     // Two sections in one call: `docker ps` for the human status line, and
