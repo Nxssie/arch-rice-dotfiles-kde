@@ -1,0 +1,14 @@
+# Tintero server on 127.0.0.1:18746 with the HIP build of
+# ~/Projects/tintero (gfx1031) and the IQ3_XXS preset without a cache limit.
+# Active only once /health reports ready, so the proxy never forwards to a
+# server that is still loading the model.
+[Unit]
+Description=Tintero Qwen4 local model (engine)
+StopWhenUnneeded=yes
+
+[Service]
+WorkingDirectory=%h/Projects/tintero
+ExecStart=%h/Projects/tintero/.venv/bin/python tintero.py --config hip-results/presets/native-iq3-xxs-hip.json --host 127.0.0.1 --port 18746
+ExecStartPost=/bin/sh -c 'until curl --noproxy "*" -fsS -m 2 http://127.0.0.1:18746/health | grep -q "\\"ready\\": *true"; do sleep 1; done'
+TimeoutStartSec=600
+TimeoutStopSec=30

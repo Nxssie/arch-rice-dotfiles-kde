@@ -1,0 +1,11 @@
+# Local model behind a socket: the first connection to 127.0.0.1:18747 loads
+# Tintero (Qwen4-35B-A3B IQ3_XXS on the RX 6700 XT) and it unloads itself
+# after 10 idle minutes. The Quickshell LocalModelPanel toggles this socket.
+[Unit]
+Description=Tintero Qwen4 local model (socket)
+
+[Socket]
+ListenStream=127.0.0.1:18747
+
+[Install]
+WantedBy=sockets.target

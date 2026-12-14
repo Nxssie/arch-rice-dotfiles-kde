@@ -1,0 +1,9 @@
+# Proxies the socket to the engine; exits after 10 idle minutes, and the
+# engine, pulled in only by this unit, stops with it.
+[Unit]
+Description=Tintero Qwen4 local model (proxy)
+Requires=tintero-qwen4.socket tintero-qwen4-engine.service
+After=tintero-qwen4.socket tintero-qwen4-engine.service
+
+[Service]
+ExecStart=/usr/lib/systemd/systemd-socket-proxyd --exit-idle-time=10min 127.0.0.1:18746
