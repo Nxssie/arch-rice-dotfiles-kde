@@ -232,6 +232,10 @@ Popover {
         // A white outer ring needs a dimmer inner one to stay two rings; a
         // coloured one gets a pale tint of itself (light blue, peach).
         readonly property color innerTone: monoBrand ? Theme.textDim : Theme.mix(brand, Theme.text, 0.55)
+        // Third window (OpenCode Go: 5h + week + month): the month gets a
+        // thin outermost ring and the other two step inwards.
+        readonly property bool threeRings: month !== null && inner !== null
+        readonly property color monthTone: monoBrand ? Theme.alpha(Theme.text, 0.45) : Theme.mix(brand, Theme.textDim, 0.5)
 
         implicitHeight: tileColumn.implicitHeight + 22
         radius: Theme.radiusPlatter
@@ -260,9 +264,18 @@ Popover {
                 Layout.preferredWidth: usage.ringSize
                 Layout.preferredHeight: usage.ringSize
                 Arc {
+                    visible: tile.threeRings
                     anchors.fill: parent
-                    radius: usage.ringSize * 0.42
-                    thickness: usage.ringSize * 0.092
+                    radius: usage.ringSize * 0.465
+                    thickness: usage.ringSize * 0.032
+                    remaining: usage.remainingOf(tile.month)
+                    pace: usage.paceOf(tile.month)
+                    tone: tile.monthTone
+                }
+                Arc {
+                    anchors.fill: parent
+                    radius: usage.ringSize * (tile.threeRings ? 0.37 : 0.42)
+                    thickness: usage.ringSize * (tile.threeRings ? 0.08 : 0.092)
                     remaining: tile.outerLeft
                     pace: usage.paceOf(tile.outer)
                     tone: tile.brand
@@ -270,8 +283,8 @@ Popover {
                 Arc {
                     visible: tile.inner !== null
                     anchors.fill: parent
-                    radius: usage.ringSize * 0.285
-                    thickness: usage.ringSize * 0.042
+                    radius: usage.ringSize * (tile.threeRings ? 0.255 : 0.285)
+                    thickness: usage.ringSize * (tile.threeRings ? 0.038 : 0.042)
                     remaining: tile.innerLeft
                     pace: usage.paceOf(tile.inner)
                     tone: tile.innerTone
@@ -334,7 +347,8 @@ Popover {
                     visible: usage.anyMonthly
                     slot: usage.slotShort.monthly
                     windowData: tile.month
-                    swatchHeight: 0
+                    swatchHeight: tile.threeRings ? 2 : 0
+                    swatchColor: tile.monthTone
                 }
             }
             Label {
