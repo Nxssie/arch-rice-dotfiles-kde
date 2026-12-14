@@ -181,6 +181,12 @@ Singleton {
         Quickshell.execDetached([helper, "show", win.id]);
     }
 
+    // Bring a window to this desktop on that output: for windows that opened
+    // on a screen another machine is showing.
+    function moveTo(win, output) {
+        Quickshell.execDetached([helper, "move", win.id, output]);
+    }
+
     function close(win) {
         Quickshell.execDetached([helper, "close", win.id]);
     }

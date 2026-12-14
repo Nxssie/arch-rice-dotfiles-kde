@@ -6,6 +6,9 @@
   rice-windows activate <id>  focus that window, or minimise it if focused
   rice-windows show <id>      focus that window (never minimise)
   rice-windows close <id>     close that window
+  rice-windows move <id> <output>
+                              bring that window to the current desktop on
+                              that output (e.g. DP-1) and focus it
   rice-windows publish        ask KWin to resend the list now
 """
 import os
@@ -91,6 +94,13 @@ def main():
     else { w.minimized = false; workspace.activeWindow = w; }""")
     elif cmd == "show" and len(sys.argv) > 2:
         on_window(sys.argv[2], "w.minimized = false; workspace.activeWindow = w;")
+    elif cmd == "move" and len(sys.argv) > 3:
+        out = sys.argv[3].replace("\\", "\\\\").replace('"', '\\"')
+        on_window(sys.argv[2], f"""
+    const out = workspace.screens.find(o => o.name === "{out}");
+    if (!w.onAllDesktops) w.desktops = [workspace.currentDesktop];
+    if (out && w.output !== out) workspace.sendClientToScreen(w, out);
+    w.minimized = false; workspace.activeWindow = w;""")
     elif cmd == "close" and len(sys.argv) > 2:
         on_window(sys.argv[2], "w.closeWindow();")
     else:

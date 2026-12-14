@@ -177,6 +177,17 @@ PanelWindow {
                     run: () => DockState.togglePin(item) });
         if (item.windows.length > 0) {
             list.push({ separator: true });
+            const here = dock.screen ? dock.screen.name : "";
+            const many = item.windows.length > 1;
+            if (here) list.push({ label: many ? "Move all to this screen" : "Move to this screen",
+                                  icon: "transform-move",
+                                  run: () => item.windows.forEach(w => DockState.moveTo(w, here)) });
+            for (const s of Quickshell.screens) {
+                if (s.name === here) continue;
+                list.push({ label: "Move to " + s.name + (s.model ? " (" + s.model + ")" : ""),
+                            icon: "go-next",
+                            run: () => item.windows.forEach(w => DockState.moveTo(w, s.name)) });
+            }
             list.push({ label: item.windows.length > 1 ? "Close all windows" : "Close window",
                         icon: "window-close",
                         run: () => item.windows.forEach(w => DockState.close(w)) });
