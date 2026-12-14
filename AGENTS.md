@@ -33,11 +33,14 @@ file here changes the live desktop. Talk to the owner in Spanish.
 
 ## Upstream
 
-Remote `upstream` is GodGMN's repo, last merged at `8eb8a0b` (12 Dec 2026),
+Remote `upstream` is GodGMN's repo, last merged at `6af859a` (13 Dec 2026),
 so `git merge upstream/main` brings in everything later. Drop Hyprland-only
 files (`hypr/`, `quickshell-lock/`, `quickshell-idle/`, `examples/`, `hypr-*`,
 `keyboard-toggle`, `screenshot-area`, `wallpaper-restore`, `tools/emoji-insert`),
 the owner-only `ContentionBox*`, and their rsync installer (`packages.txt`,
-`restore.py`, `tests/install.sh`); keep our symlink `install.sh`. Port
+`restore.py`, `tests/install.sh`); keep our symlink `install.sh`. The boot
+is Limine, not GRUB: drop `setup-grub.sh`, but keep `grub-lib.py` (the colour
+and background code `plymouth-lib.py` imports); `setup-plymouth.sh` is ours,
+rewritten for `limine-mkinitcpio`. Port
 Quickshell changes by hand where they touch Hyprland APIs. Work in a separate
 worktree: this checkout is the live desktop.
