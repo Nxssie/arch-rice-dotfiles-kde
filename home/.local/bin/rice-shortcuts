@@ -126,7 +126,19 @@ def component_path(conn, unique):
     return None
 
 
+# Hex binds its keys through the GlobalShortcuts portal, hold-to-talk: an
+# invokeShortcut press with no release would leave the mic open. Its CLI has a
+# toggle for each, so run those instead. Action ids carry the keys
+# ("dictation-LOGO-space"), hence the prefixes.
+HEX_ACTIONS = {"dictation-": ["dictation", "toggle"], "paste-last-": ["paste-last"],
+               "capture-": ["annotate", "toggle"]}
+
+
 def run(component, action):
+    if component == "anomaly.hex":
+        for prefix, args in HEX_ACTIONS.items():
+            if action.startswith(prefix):
+                os.execvp("hex", ["hex", *args])
     from gi.repository import GLib
     conn = bus()
     path = component_path(conn, component)
