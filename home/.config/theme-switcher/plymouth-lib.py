@@ -62,21 +62,23 @@ def render_arch_logo(size: int, col: RGBA) -> Image.Image:
     return im.resize((size, size), Image.Resampling.LANCZOS)
 
 
-CACHYOS_SVG = Path("/usr/share/icons/cachyos.svg")
+# Optional local logo (gitignored): any SVG, drawn as a flat silhouette in
+# the theme's text colour. Without it the splash shows the Arch logo.
+CUSTOM_LOGO_SVG = SCRIPT_DIR / "plymouth-logo.svg"
 
 
-def render_cachyos_logo(size: int, col: RGBA) -> Image.Image | None:
-    """The CachyOS mark as a flat silhouette in one colour, like the Arch one.
+def render_custom_logo(size: int, col: RGBA) -> Image.Image | None:
+    """plymouth-logo.svg as a flat silhouette in one colour, like the Arch one.
 
-    Rasterised from the system icon with rsvg-convert; None when either is
-    missing, so the caller can fall back to the Arch logo.
+    Rasterised with rsvg-convert; None when the SVG or the tool is missing,
+    so the caller falls back to the Arch logo.
     """
     rsvg = shutil.which("rsvg-convert")
-    if not rsvg or not CACHYOS_SVG.is_file():
+    if not rsvg or not CUSTOM_LOGO_SVG.is_file():
         return None
     with tempfile.TemporaryDirectory() as tmp:
-        png = Path(tmp) / "cachyos.png"
-        subprocess.run([rsvg, "-w", str(size * 4), "-h", str(size * 4), "-o", str(png), str(CACHYOS_SVG)], check=True)
+        png = Path(tmp) / "logo.png"
+        subprocess.run([rsvg, "-w", str(size * 4), "-h", str(size * 4), "-o", str(png), str(CUSTOM_LOGO_SVG)], check=True)
         mask = Image.open(png).convert("RGBA").getchannel("A")
     mask = mask.crop(mask.getbbox() or (0, 0, mask.width, mask.height))
     side = max(mask.size)
@@ -434,7 +436,7 @@ def build_theme(theme_name: str, out_dir: Path, host_label: str, preview_path: P
         )
 
     logo_col = _gl.rgba(text_rgb, 0.95)
-    (render_cachyos_logo(72, logo_col) or render_arch_logo(76, logo_col)).save(out_dir / "logo.png")
+    (render_custom_logo(72, logo_col) or render_arch_logo(76, logo_col)).save(out_dir / "logo.png")
 
     # 3. Pre-rendered ominous wide-tracked IBM Plex Mono monolith labels
     mono_reg = _gl.find_font_file("IBMPlexMono-Regular.ttf")

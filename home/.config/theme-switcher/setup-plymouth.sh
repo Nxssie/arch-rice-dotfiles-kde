@@ -6,8 +6,9 @@
 #   ~/.config/theme-switcher/setup-plymouth.sh --dry-run [Theme]  # build + preview without sudo
 #   sudo ~/.config/theme-switcher/setup-plymouth.sh --rollback    # back to the previous Plymouth theme
 #
-# Port of upstream's GRUB installer for a CachyOS + Limine boot that already
-# runs Plymouth (plymouth hook in mkinitcpio, "splash" on the kernel line).
+# Port of upstream's GRUB installer for a Limine boot (limine-mkinitcpio-hook)
+# that already runs Plymouth (plymouth hook in mkinitcpio, "splash" on the
+# kernel line).
 # It never edits mkinitcpio.conf or /etc/default/limine: it only installs the
 # theme, selects it, and rebuilds the initramfs with limine-mkinitcpio.
 

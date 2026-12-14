@@ -4,4 +4,6 @@ home/.config/quickshell/dock-pinned.json
 *.qsb
 home/.config/theme-switcher/current/
 home/.config/theme-switcher/sddm/live/
+home/.config/theme-switcher/plymouth-logo.svg
 .engram/
+__pycache__/
