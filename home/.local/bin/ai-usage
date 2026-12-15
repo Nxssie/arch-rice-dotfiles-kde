@@ -195,6 +195,10 @@ def credit(cid, used, resets, limit=None, unit="$"):
     return c
 
 
+class NoSubscription(Exception):
+    """The account has no plan: hide the provider instead of showing an error."""
+
+
 class RateLimited(Exception):
     def __init__(self, retry_after):
         self.retry_after = retry_after
@@ -330,10 +334,20 @@ def fetch_opencode_go():
 
 
 def fetch_nan():
-    data = http_json("https://api.nan.builders/v1/usage",
-                     {"Authorization": "Bearer " + os.environ["NAN_API_KEY"].strip(),
-                      "User-Agent": "ai-usage/1.0"})
+    try:
+        data = http_json("https://api.nan.builders/v1/usage",
+                         {"Authorization": "Bearer " + os.environ["NAN_API_KEY"].strip(),
+                          "User-Agent": "ai-usage/1.0"})
+    except urllib.error.HTTPError as e:
+        # Revoked key or lapsed membership.
+        if e.code in (401, 402, 403):
+            raise NoSubscription() from e
+        raise
     cr = data.get("credits") or {}
+    end = cr.get("period_end")
+    lapsed = end and dt.datetime.fromisoformat(end.replace("Z", "+00:00")) < NOW
+    if (not cr.get("allowance") or lapsed) and not cr.get("pack_credits"):
+        raise NoSubscription()
     windows = []
     if cr.get("allowance"):
         start, end = cr.get("period_start"), cr.get("period_end")
@@ -371,6 +385,9 @@ def live_provider(name, cache_id, fetch):
                     "checkedAt": dt.datetime.now(dt.timezone.utc).isoformat()}
         save_cache(f"live-{cache_id}.json", {"fetchedAt": now, "provider": provider})
         return provider
+    except NoSubscription:
+        save_cache(f"live-{cache_id}.json", {"fetchedAt": now, "provider": None})
+        return None
     except RateLimited as e:
         old = cache.get("provider")
         save_cache(f"live-{cache_id}.json", {**cache, "backoffUntil": now + e.retry_after})
