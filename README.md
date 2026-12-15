@@ -27,7 +27,7 @@ Después cierra sesión y vuelve a entrar: Quickshell arranca solo desde
 | --- | --- |
 | `hyprland.lua`, binds de Hyprland | Atajos globales de KDE: `.desktop` en `~/.local/share/applications/rice-*.desktop` que llaman a `qs ipc call shell <panel>` |
 | `hyprctl` para ventanas y escritorios | Script de KWin `rice-windows` + puente D-Bus `~/.local/bin/rice-windows` para el dock |
-| `quickshell-lock`, `quickshell-idle` | Bloqueo e inactividad de Plasma |
+| `quickshell-lock`, `quickshell-idle` | Bloqueo de Plasma con greeter propio (`~/.local/share/plasma/shells/rice`, colores del tema activo) e inactividad de Plasma |
 | autostart en `hyprland.lua` | `~/.config/autostart/rice-*.desktop` |
 
 Añadidos de esta versión: dock con apps fijadas, panel de baterías de

@@ -1,0 +1,17 @@
+{
+    "KPackageStructure": "Plasma/Shell",
+    "KPlugin": {
+        "Authors": [
+            {
+                "Name": "Nxssie"
+            }
+        ],
+        "Description": "Lock screen only: kscreenlocker greeter that follows the theme-switcher palette and wallpaper",
+        "Id": "rice",
+        "License": "GPL-2.0-or-later",
+        "Name": "Rice lock screen",
+        "Version": "1.0"
+    },
+    "X-KDE-ParentApp": "org.kde.plasmashell",
+    "X-Plasma-APIVersion": "2"
+}

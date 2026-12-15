@@ -17,7 +17,8 @@ BK="$HOME/.dotfiles-backup/$(date +%Y%m%d-%H%M%S)"
 DRY=1
 [ "${1:-}" = "--yes" ] && DRY=0
 
-DIRS=(.config/quickshell .config/theme-switcher .local/share/kwin/scripts/rice-windows)
+DIRS=(.config/quickshell .config/theme-switcher .local/share/kwin/scripts/rice-windows
+      .local/share/plasma/shells/rice)  # KPackage rejects files linked from outside the package
 # Untracked runtime state that lives inside the linked dirs (.gitignore).
 STATE=(.config/quickshell/launcher-history.json .config/quickshell/dock-pinned.json .config/quickshell/shaders/blob.frag.qsb
        .config/theme-switcher/current .config/theme-switcher/sddm/live)
