@@ -35,7 +35,9 @@ periféricos (`device-battery`), panel de atajos con buscador (Meta+K,
 `rice-shortcuts`), y `launch-here` para que las apps lanzadas desde el shell
 vivan en su propio scope de systemd.
 
-## Atajos
+## Atajos sugeridos
+
+Son los míos: `install.sh` no asigna ninguno, cada uno pone los que prefiera.
 
 | Tecla | Qué |
 | --- | --- |
