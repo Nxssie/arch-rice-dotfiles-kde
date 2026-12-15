@@ -46,9 +46,12 @@ vivan en su propio scope de systemd.
 | Meta+T | temas |
 | Meta+M | menú de sesión |
 | Meta+K | todos los atajos, con buscador |
+| Meta+Enter | terminal (Ghostty) |
 
 Para añadir uno nuevo sin pasar por System Settings:
 `~/.local/bin/rice-shortcuts bind rice-<algo>.desktop Meta+X`.
+El de Ghostty usa su `.desktop` del sistema:
+`~/.local/bin/rice-shortcuts bind com.mitchellh.ghostty.desktop Meta+Return`.
 
 ## Qué hay
 
