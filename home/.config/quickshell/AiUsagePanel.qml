@@ -28,8 +28,10 @@ Popover {
     readonly property int tileSpacing: 10
     readonly property int ringSize: 112
 
-    readonly property int chromeHeight: 36 + heading.implicitHeight + 12 + tokenGraph.implicitHeight + 12
-    readonly property int naturalHeight: chromeHeight + (providers.length ? content.implicitHeight : 180)
+    // Everything under the heading scrolls together, so on a short screen
+    // the graph and free models never squeeze the provider tiles away.
+    readonly property int chromeHeight: 36 + heading.implicitHeight + 12
+    readonly property int naturalHeight: chromeHeight + content.implicitHeight
 
     open: shell.aiOpen
     centred: true
@@ -446,7 +448,6 @@ Popover {
             clip: true
             interactive: contentHeight > height
             boundsBehavior: Flickable.StopAtBounds
-            visible: usage.providers.length > 0
 
             ColumnLayout {
                 id: content
@@ -454,6 +455,7 @@ Popover {
                 spacing: 12
 
                 GridLayout {
+                    visible: usage.providers.length > 0
                     Layout.fillWidth: true
                     columns: usage.columns
                     columnSpacing: usage.tileSpacing
@@ -469,35 +471,39 @@ Popover {
                         }
                     }
                 }
-            }
-        }
 
-        ColumnLayout {
-            visible: usage.providers.length === 0
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            spacing: 8
-            Item { Layout.fillHeight: true }
-            Glyph { Layout.alignment: Qt.AlignHCenter; text: Icons.brain; font.pixelSize: 28 }
-            Label {
-                Layout.alignment: Qt.AlignHCenter
-                text: Hyperion.degraded ? "Can't reach Hyperion" : "No usage yet"
-                color: Theme.text; font.pixelSize: Theme.fontTitle
-            }
-            Label {
-                Layout.fillWidth: true
-                horizontalAlignment: Text.AlignHCenter
-                text: Hyperion.degraded ? (Hyperion.lastError || "Retrying quietly") : "Providers are still warming up"
-            }
-            Item { Layout.fillHeight: true }
-        }
+                ColumnLayout {
+                    visible: usage.providers.length === 0
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 180
+                    spacing: 8
+                    Item { Layout.fillHeight: true }
+                    Glyph { Layout.alignment: Qt.AlignHCenter; text: Icons.brain; font.pixelSize: 28 }
+                    Label {
+                        Layout.alignment: Qt.AlignHCenter
+                        text: Hyperion.degraded ? "Can't reach Hyperion" : "No usage yet"
+                        color: Theme.text; font.pixelSize: Theme.fontTitle
+                    }
+                    Label {
+                        Layout.fillWidth: true
+                        horizontalAlignment: Text.AlignHCenter
+                        text: Hyperion.degraded ? (Hyperion.lastError || "Retrying quietly") : "Providers are still warming up"
+                    }
+                    Item { Layout.fillHeight: true }
+                }
 
-        AiTokenGraph {
-            id: tokenGraph
-            Layout.fillWidth: true
-            Layout.preferredHeight: implicitHeight
-            Layout.minimumHeight: implicitHeight
-            now: usage.now
+                AiTokenGraph {
+                    id: tokenGraph
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: implicitHeight
+                    now: usage.now
+                }
+
+                AiFreeModels {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: implicitHeight
+                }
+            }
         }
     }
 }

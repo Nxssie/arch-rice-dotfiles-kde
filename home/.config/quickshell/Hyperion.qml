@@ -29,6 +29,8 @@ Singleton {
     property var aiProviders: []
     property string aiRefreshedAt: ""
     property var aiSpend: null
+    // OpenCode's promotional free models: { go: [...], zen: [...] }.
+    property var aiFreeModels: ({ go: [], zen: [] })
     property bool aiSpendLoading: false
     property bool aiSpendFailed: false
     property double aiSpendLoadedAt: 0
@@ -132,6 +134,7 @@ Singleton {
                     root.aiProviders = data.aiUsage.providers || [];
                     root.aiRefreshedAt = data.aiUsage.refreshedAt || "";
                     root.aiSpend = data.spend;
+                    root.aiFreeModels = data.freeModels || { go: [], zen: [] };
                     root.aiSpendFailed = false;
                     root.aiSpendLoadedAt = Date.now();
                     root.aiLoaded = true;

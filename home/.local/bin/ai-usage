@@ -10,6 +10,10 @@ Prints one JSON object:
            limit is in dollars when known.
   spend:   { days: [{date, providers: [{provider, tokens}]}],
              providers: [{provider, label, tokens}] }   (last 30 days)
+  freeModels: { go: [...], zen: [...] }   OpenCode's promotional free models
+             [{id, name, released, isNew, beta, paidInGo, trains}] from models.dev,
+             fetched at most every FREE_TTL_H; paidInGo marks a Zen freebie
+             whose regular version would spend the Go quota.
 
 Plan limits, same sources T3 Code uses (reverse engineered from its bundle):
   1. T3's own caches (~/.t3/caches/*.json) when T3 refreshed them < T3_FRESH_MIN
@@ -475,6 +479,57 @@ def codex_provider(entries):
 
 
 # ---- OpenCode --------------------------------------------------------------
+FREE_TTL_H = 6
+NEW_DAYS = 7
+# Free models whose prompts may be used for training, per the Privacy sections
+# of opencode.ai/docs/zen and /docs/go (no API carries it; checked 2026-12-15).
+# "Contributor" models always trade data for price, so they need no entry.
+TRAINS = {"iceman-free", "tidepool-alpha-free", "flint-v1.1-free",
+          "nemotron-3.5-super-vl-free", "nemotron-3.5-lightning-free"}
+
+
+def free_models():
+    """Live -free models on OpenCode Go and Zen, from the models.dev catalogue."""
+    cache = load_cache("free-models.json")
+    now = time.time()
+    if cache.get("fetchedAt", 0) < now - FREE_TTL_H * 3600 and cache.get("retryAt", 0) < now:
+        try:
+            catalogue = http_json("https://models.dev/api.json", {"User-Agent": "ai-usage/1.0"})
+            keep = {}
+            for pid in ("opencode-go", "opencode"):
+                keep[pid] = {mid: {k: m.get(k) for k in ("name", "release_date", "status", "cost")}
+                             for mid, m in ((catalogue.get(pid) or {}).get("models") or {}).items()}
+                # A partial answer must not wipe a good list for FREE_TTL_H.
+                if not keep[pid]:
+                    raise ValueError(f"models.dev has no {pid} models")
+            cache = {"fetchedAt": now, "models": keep}
+        except Exception:
+            cache = {**cache, "retryAt": now + 1800}
+        save_cache("free-models.json", cache)
+    models = cache.get("models") or {}
+    go_ids = set(models.get("opencode-go") or {})
+    cutoff = (dt.date.today() - dt.timedelta(days=NEW_DAYS)).isoformat()
+
+    def listed(pid):
+        out = []
+        for mid, m in (models.get(pid) or {}).items():
+            cost = m.get("cost") or {}
+            if not mid.endswith("-free") or m.get("status") == "deprecated" \
+                    or cost.get("input") or cost.get("output"):
+                continue
+            name = (m.get("name") or mid).removesuffix(" Free").strip()
+            out.append({"id": mid, "name": name, "released": m.get("release_date") or "",
+                        "isNew": (m.get("release_date") or "") >= cutoff,
+                        "beta": m.get("status") == "beta",
+                        "paidInGo": pid == "opencode" and mid.removesuffix("-free") in go_ids,
+                        "trains": mid in TRAINS or "contributor" in mid})
+        return sorted(out, key=lambda e: e["released"], reverse=True)
+
+    go = listed("opencode-go")
+    # Free on Go already: listed there only.
+    return {"go": go, "zen": [e for e in listed("opencode") if e["id"] not in {g["id"] for g in go}]}
+
+
 def opencode_days():
     days = {}
     db = HOME + "/.local/share/opencode/opencode.db"
@@ -541,8 +596,14 @@ def main():
         # Claude/Codex credits only matter once something was spent on them.
         if provider["name"] != "OpenCode Go":
             provider["credits"] = [c for c in provider.get("credits") or [] if c["usedPercent"] > 0]
+    free = {"go": [], "zen": []}
+    if any(p and p["name"] == "OpenCode Go" and p.get("windows") for p in providers):
+        try:
+            free = free_models()
+        except Exception:
+            pass
     print(json.dumps({"aiUsage": {"providers": providers, "refreshedAt": NOW.isoformat()},
-                      "spend": spend}))
+                      "spend": spend, "freeModels": free}))
 
 
 if __name__ == "__main__":
