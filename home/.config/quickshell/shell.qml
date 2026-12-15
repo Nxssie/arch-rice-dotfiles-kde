@@ -197,9 +197,10 @@ Scope {
         function calculator(): void { root.toggleCalculator(); }
         function emojiAt(x: int, y: int, address: string): void { root.toggleEmoji(x, y, address); }
         function emoji(): void {
-            // KDE: no window address to paste into (emoji-insert is
-            // Hyprland-only), so the picker copies to the clipboard.
-            root.toggleEmoji(-1, -1, "");
+            // KDE: the target is the focused window ("<id> <app id>");
+            // emoji-insert refocuses it and pastes (Ctrl+Shift+V in terminals).
+            const win = DockState.windows.find(w => w.active);
+            root.toggleEmoji(-1, -1, win ? win.id + " " + (win.appId || win.desktopFile || "-") : "");
         }
         function localModel(): void { root.toggleLocalModel(); }
         function containers(): void { root.toggleContainers(); }

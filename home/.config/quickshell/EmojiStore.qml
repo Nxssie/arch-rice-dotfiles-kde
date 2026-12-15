@@ -55,7 +55,7 @@ Scope {
         const glyph = Emoji.display(entry, skin);
         history = Emoji.record(history, entry.glyph, Date.now());
         save();
-        if (copyOnly || !LocalTools.has("emoji-insert") || !/^0x[0-9a-f]+$/i.test(address)) {
+        if (copyOnly || !LocalTools.has("emoji-insert") || !address) {
             Quickshell.execDetached(["wl-copy", "--", glyph]);
         } else {
             Quickshell.execDetached(["sh", "-c",
