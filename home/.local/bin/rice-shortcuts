@@ -148,8 +148,15 @@ def run(component, action):
          GLib.Variant("(s)", (action,)))
 
 
-# Qt key codes for `bind`: modifiers plus letters, digits and F-keys.
+# Qt key codes for `bind`: modifiers plus letters, digits, F-keys and a few
+# named keys.
 MODS = {"Meta": 0x10000000, "Ctrl": 0x04000000, "Alt": 0x08000000, "Shift": 0x02000000}
+SPECIAL_KEYS = {
+    "Escape": 0x01000000, "Tab": 0x01000001, "Backspace": 0x01000003,
+    "Return": 0x01000004, "Enter": 0x01000005, "Delete": 0x01000007,
+    "Print": 0x01000009, "Home": 0x01000010, "End": 0x01000011,
+    "Left": 0x01000012, "Up": 0x01000013, "Right": 0x01000014, "Down": 0x01000015,
+}
 
 
 def qt_key(seq):
@@ -163,6 +170,8 @@ def qt_key(seq):
         code |= 0x01000030 + int(key[1:]) - 1
     elif key == "Space":
         code |= 0x20
+    elif key in SPECIAL_KEYS:
+        code |= SPECIAL_KEYS[key]
     else:
         sys.exit(f"unsupported key {key!r}")
     return code
