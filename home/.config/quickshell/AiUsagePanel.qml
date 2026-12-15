@@ -20,6 +20,8 @@ Popover {
     // A third "mo" key row appears on every tile (dimmed where absent) as
     // soon as any provider reports a month, so tiles stay the same shape.
     readonly property bool anyMonthly: orderedProviders.some(p => !!windowFor(p, "monthly"))
+    // Pay-as-you-go balances (OpenCode Zen): a key row, never a ring.
+    readonly property bool anyCredits: orderedProviders.some(p => !!creditOf(p))
 
     // One row: widen past six columns when an extra provider shows up.
     readonly property int columns: Math.max(6, orderedProviders.length)
@@ -62,6 +64,28 @@ Popover {
 
     function windowFor(provider, key) {
         return (provider.windows || []).find(window => slotOf(window) === key) || null;
+    }
+
+    function creditOf(provider) {
+        return (provider.credits || [])[0] || null;
+    }
+
+    // No provider tells us the balance, so the spend leads: $0.17, $14.2,
+    // $142; the configured budget follows as "/ $20". Plain % used when the
+    // cap isn't in dollars.
+    function money(v) {
+        return "$" + (v >= 100 ? Math.round(v) : v.toFixed(v >= 10 ? 1 : 2));
+    }
+    function dollarCap(credit) {
+        return credit && credit.unit === "$" && credit.limit > 0;
+    }
+    function creditText(credit) {
+        if (!credit) return "—";
+        if (!dollarCap(credit)) return Math.round(credit.usedPercent) + "%";
+        return money(credit.limit * credit.usedPercent / 100);
+    }
+    function creditCap(credit) {
+        return dollarCap(credit) ? "/ " + money(credit.limit).replace(/\.0+$/, "") : "";
     }
 
     readonly property var slotShort: ({ short: "5 h", weekly: "Week", monthly: "Month" })
@@ -184,6 +208,8 @@ Popover {
         property var windowData: null
         property real swatchHeight: 5
         property color swatchColor: Theme.accent
+        property string valueText: ""
+        property string trailText: ""
         readonly property var remaining: usage.remainingOf(windowData)
         readonly property real fade: windowData ? 1 : 0.4
         spacing: 6
@@ -201,14 +227,14 @@ Popover {
         Text {
             Layout.preferredWidth: 36
             horizontalAlignment: Text.AlignRight
-            text: !keyRow.windowData ? "—" : keyRow.remaining === null ? "?" : keyRow.remaining + "%"
+            text: !keyRow.windowData ? "—" : keyRow.valueText || (keyRow.remaining === null ? "?" : keyRow.remaining + "%")
             color: usage.textTone(keyRow.remaining); opacity: keyRow.fade
             font.family: Theme.fontMono; font.pixelSize: Theme.fontLabel; font.weight: Font.DemiBold
         }
         Text {
             Layout.preferredWidth: 48
             horizontalAlignment: Text.AlignRight
-            text: keyRow.windowData ? usage.compactReset(keyRow.windowData) : "—"
+            text: !keyRow.windowData ? "—" : keyRow.trailText || usage.compactReset(keyRow.windowData)
             color: Theme.textDim; opacity: keyRow.fade
             font.family: Theme.fontMono; font.pixelSize: Theme.fontLabel
         }
@@ -349,6 +375,17 @@ Popover {
                     windowData: tile.month
                     swatchHeight: tile.threeRings ? 2 : 0
                     swatchColor: tile.monthTone
+                }
+                KeyRow {
+                    readonly property var credit: usage.creditOf(tile.provider)
+                    // Space kept so tiles line up; only drawn where there's a balance.
+                    visible: usage.anyCredits
+                    opacity: credit ? 1 : 0
+                    slot: credit ? credit.label : "Credit"
+                    windowData: credit
+                    valueText: usage.creditText(credit)
+                    trailText: usage.creditCap(credit)
+                    swatchHeight: 0
                 }
             }
             Label {

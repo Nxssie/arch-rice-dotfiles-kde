@@ -3,7 +3,11 @@
 
 Prints one JSON object:
   aiUsage: { providers: [{name, status, error, windows: [{label, usedPercent,
-             resetsAt, windowSeconds}]}], refreshedAt }
+             resetsAt, windowSeconds}], credits: [{label, usedPercent,
+             resetsAt, limit?}]}], refreshedAt }
+           credits are pay-as-you-go balances (OpenCode Zen budget, Codex
+           monthly credit limit): shown apart, never in the bar's number;
+           limit is in dollars when known.
   spend:   { days: [{date, providers: [{provider, tokens}]}],
              providers: [{provider, label, tokens}] }   (last 30 days)
 
@@ -16,6 +20,8 @@ Plan limits, same sources T3 Code uses (reverse engineered from its bundle):
                    token and the claude-cli headers (never refreshes the token)
        Codex       `codex app-server` JSON-RPC account/rateLimits/read
        OpenCode Go a throwaway `opencode serve`, GET /api/experimental/usage/limits
+       NaN         GET api.nan.builders/v1/usage with $NAN_API_KEY (credits per
+                   billing period, and its daily tokens for the graph)
   3. Codex falls back to the rate limits in its own session logs.
   Tokens: Claude ~/.claude/projects/**/*.jsonl, Codex ~/.codex/sessions,
           OpenCode ~/.local/share/opencode/opencode.db
@@ -129,16 +135,19 @@ STALE_MIN = 30
 KIND_SECONDS = {"session": 18000, "weekly": 604800, "monthly": 2592000}
 
 
-def t3_provider(name, cache_file, skip_ids=()):
+def t3_provider(name, cache_file, credit_ids=()):
     """Plan windows exactly as T3 Code shows them, or None without a cache."""
     try:
         with open(os.path.join(HOME, ".t3/caches", cache_file)) as f:
             limits = json.load(f).get("usageLimits") or {}
     except Exception:
         return None
-    windows = []
+    windows, credits = [], []
     for w in limits.get("windows") or []:
-        if w.get("id") in skip_ids or w.get("kind") == "other":
+        if w.get("id") in credit_ids or (w.get("id") or "").startswith("budget_"):
+            credits.append(credit(w.get("id"), w.get("usedPercent"), w.get("resetsAt")))
+            continue
+        if w.get("kind") == "other":
             continue
         kind = w.get("kind", "")
         secs = int(w.get("windowDurationMins") or 0) * 60 or KIND_SECONDS.get(kind, 0)
@@ -160,7 +169,7 @@ def t3_provider(name, cache_file, skip_ids=()):
             status, error = "stale", f"T3 last checked {int(age // 60)} min ago"
     age = age if checked else 1e9
     return {"name": name, "status": status, "error": error, "windows": windows,
-            "checkedAt": checked or "", "_age": age if checked else 1e9}
+            "credits": credits, "checkedAt": checked or "", "_age": age if checked else 1e9}
 
 
 
@@ -173,6 +182,17 @@ def win(label, kind, used, resets, secs=None, scoped=False):
     return {"label": label, "usedPercent": max(0.0, min(100.0, float(used or 0))),
             "resetsAt": resets or "", "windowSeconds": secs or KIND_SECONDS.get(kind, 0),
             "kind": kind, "scoped": scoped}
+
+
+CREDIT_LABELS = {"individual": "Credits"}
+
+
+def credit(cid, used, resets, limit=None, unit="$"):
+    c = {"unit": unit, "id": cid, "label": CREDIT_LABELS.get(cid, "Zen" if (cid or "").startswith("budget_") else "Credits"),
+         "usedPercent": max(0.0, min(100.0, float(used or 0))), "resetsAt": resets or ""}
+    if limit is not None:
+        c["limit"] = float(limit)
+    return c
 
 
 class RateLimited(Exception):
@@ -256,7 +276,14 @@ def fetch_codex():
                 reset = w.get("resetsAt")
                 windows.append(win("Weekly" if kind == "weekly" else "5 hours", kind,
                                    w.get("usedPercent"), iso(reset) if reset else "", secs))
-            return windows
+            # Monthly credit limit (pay-as-you-go beyond the plan).
+            ind = rl.get("individualLimit")
+            credits = []
+            if ind and ind.get("limit") is not None:
+                reset = ind.get("resetsAt")
+                credits.append(credit("individual", 100 - float(ind.get("remainingPercent") or 0),
+                                      iso(reset) if reset else "", ind["limit"], ind.get("unit") or "credit"))
+            return {"windows": windows, "credits": credits}
         raise RuntimeError("codex app-server did not answer")
     finally:
         p.kill()
@@ -289,13 +316,44 @@ def fetch_opencode_go():
             p.wait(5)
         except subprocess.TimeoutExpired:
             p.kill()
-    go = (body.get("data") or {}).get("go")
+    data = body.get("data") or {}
+    go = data.get("go")
     if not go:
         raise RuntimeError("no OpenCode Go subscription")
     ms = lambda v: iso(v / 1000) if v else ""
-    return [win("5 hours", "session", go["rolling"]["percent"], ms(go["rolling"].get("resetsAt"))),
+    # Console budgets: the dollar cap on Zen (pay-as-you-go) spend.
+    credits = [credit("budget_" + b["id"], 100 * b["spent"] / b["limit"], ms(b.get("resetsAt")), b["limit"])
+               for b in data.get("budgets") or [] if b.get("limit")]
+    return {"credits": credits, "windows": [win("5 hours", "session", go["rolling"]["percent"], ms(go["rolling"].get("resetsAt"))),
             win("Weekly", "weekly", go["weekly"]["percent"], ms(go["weekly"].get("resetsAt"))),
-            win("Monthly", "monthly", go["monthly"]["percent"], ms(go["monthly"].get("resetsAt")))]
+            win("Monthly", "monthly", go["monthly"]["percent"], ms(go["monthly"].get("resetsAt")))]}
+
+
+def fetch_nan():
+    data = http_json("https://api.nan.builders/v1/usage",
+                     {"Authorization": "Bearer " + os.environ["NAN_API_KEY"].strip(),
+                      "User-Agent": "ai-usage/1.0"})
+    cr = data.get("credits") or {}
+    windows = []
+    if cr.get("allowance"):
+        start, end = cr.get("period_start"), cr.get("period_end")
+        secs = 0
+        if start and end:
+            parse = lambda v: dt.datetime.fromisoformat(v.replace("Z", "+00:00"))
+            secs = int((parse(end) - parse(start)).total_seconds())
+        # The plan's credit allowance per billing period: NaN's only limit.
+        windows.append(win("Monthly", "monthly", 100 * cr.get("used", 0) / cr["allowance"], end, secs))
+    credits = []
+    if cr.get("pack_credits"):
+        credits.append({"id": "pack", "label": "Pack", "unit": "credit", "usedPercent": 0.0,
+                        "resetsAt": cr.get("pack_expires_at") or "", "limit": float(cr["pack_credits"])})
+    days = {}
+    for row in data.get("data") or []:
+        # Same count as the others: fresh input + output, cache reads excluded.
+        tokens = (row.get("prompt_tokens", 0) - row.get("cached_tokens", 0)
+                  + row.get("completion_tokens", 0))
+        days[row["date"]] = days.get(row["date"], 0) + max(0, tokens)
+    return {"windows": windows, "credits": credits, "days": days}
 
 
 def live_provider(name, cache_id, fetch):
@@ -306,7 +364,10 @@ def live_provider(name, cache_id, fetch):
     if fresh or cache.get("backoffUntil", 0) > now:
         return cache.get("provider")
     try:
-        provider = {"name": name, "status": "ok", "error": "", "windows": fetch(),
+        got = fetch()
+        got = got if isinstance(got, dict) else {"windows": got}
+        provider = {"name": name, "status": "ok", "error": "", "windows": got["windows"],
+                    "credits": got.get("credits") or [], "_days": got.get("days") or {},
                     "checkedAt": dt.datetime.now(dt.timezone.utc).isoformat()}
         save_cache(f"live-{cache_id}.json", {"fetchedAt": now, "provider": provider})
         return provider
@@ -325,12 +386,21 @@ def live_provider(name, cache_id, fetch):
         return {"name": name, "status": "error", "error": str(e)[:80], "windows": []}
 
 
-def plan_provider(name, t3_file, cache_id, fetch, skip_ids=(), fallback=None):
-    t3 = t3_provider(name, t3_file, skip_ids)
+def plan_provider(name, t3_file, cache_id, fetch, credit_ids=(), fallback=None):
+    t3 = t3_provider(name, t3_file, credit_ids)
     if t3 and t3.pop("_age", 1e9) < T3_FRESH_MIN * 60 and t3["windows"]:
+        # T3 only keeps a percent: borrow the dollar cap from our last fetch.
+        known = {c["id"]: c for c in
+                 (load_cache(f"live-{cache_id}.json").get("provider") or {}).get("credits") or []}
+        for c in t3["credits"]:
+            if "limit" in known.get(c["id"], {}):
+                c["limit"], c["unit"] = known[c["id"]]["limit"], known[c["id"]].get("unit", "$")
+        t3["credits"] = [c for c in t3["credits"] if c.get("limit") != 0]
         return t3
     live = live_provider(name, cache_id, fetch)
     if live and live.get("windows"):
+        # A zero cap (credits disabled by a team admin) is nothing to refill.
+        live = {**live, "credits": [c for c in live.get("credits") or [] if c.get("limit") != 0]}
         return live
     return fallback or live or t3 or {"name": name, "status": "no data", "error": "", "windows": []}
 
@@ -399,7 +469,9 @@ def opencode_days():
         rows = con.execute(
             "select time_created, json_extract(data,'$.tokens.input'), json_extract(data,'$.tokens.output'),"
             " json_extract(data,'$.tokens.reasoning'), json_extract(data,'$.tokens.cache.write')"
-            " from session_message where time_created >= ? and data like '%\"tokens\"%'", (since,))
+            " from session_message where time_created >= ? and data like '%\"tokens\"%'"
+            # NaN reports its own tokens: counted there, not twice.
+            " and coalesce(json_extract(data,'$.model.providerID'),'') != 'nan'", (since,))
         for created, i, o, r, w in rows:
             day = local_day(created)
             days[day] = days.get(day, 0) + (i or 0) + (o or 0) + (r or 0) + (w or 0)
@@ -421,8 +493,13 @@ def main():
     except Exception:
         oc_days = {}
 
+    nan = None
+    if os.environ.get("NAN_API_KEY"):
+        nan = live_provider("NaN", "nan", fetch_nan)
     series = [("claude", "Claude", claude_days), ("codex", "Codex", codex_days),
               ("opencode", "OpenCode", oc_days)]
+    if nan:
+        series.append(("nan", "NaN", nan.get("_days") or {}))
     all_days = sorted({d for _, _, days in series for d in days if d >= CUTOFF})
     spend = {
         "days": [{"date": d, "providers": [{"provider": pid, "tokens": days.get(d, 0)}
@@ -435,12 +512,18 @@ def main():
     providers = [
         plan_provider("Claude", "claudeAgent.json", "claude", fetch_claude),
         # "individual" is Codex's monthly *credit* limit, not the plan.
-        plan_provider("Codex", "codex.json", "codex", fetch_codex, skip_ids=("individual",),
+        plan_provider("Codex", "codex.json", "codex", fetch_codex, credit_ids=("individual",),
                       fallback=codex_provider(codex_entries)),
         plan_provider("OpenCode Go", "opencode.json", "opencode-go", fetch_opencode_go),
     ]
+    if nan:
+        providers.append(nan)
     for provider in providers:
         provider.pop("_age", None)
+        provider.pop("_days", None)
+        # Claude/Codex credits only matter once something was spent on them.
+        if provider["name"] != "OpenCode Go":
+            provider["credits"] = [c for c in provider.get("credits") or [] if c["usedPercent"] > 0]
     print(json.dumps({"aiUsage": {"providers": providers, "refreshedAt": NOW.isoformat()},
                       "spend": spend}))
 
