@@ -39,7 +39,7 @@ file here changes the live desktop. Talk to the owner in Spanish.
 
 ## Upstream
 
-Remote `upstream` is GodGMN's repo, last merged at `e67064f` (14 Dec 2026),
+Remote `upstream` is GodGMN's repo, last merged at `0f702ad` (15 Dec 2026),
 so `git merge upstream/main` brings in everything later. Drop Hyprland-only
 files (`hypr/`, `quickshell-lock/`, `quickshell-idle/`, `examples/`, `hypr-*`,
 `keyboard-toggle`, `screenshot-area`, `wallpaper-restore`, `tools/emoji-insert`),
