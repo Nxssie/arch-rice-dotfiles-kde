@@ -89,7 +89,7 @@ Item {
                     // Recompute the drain from whatever remains, so an entry
                     // promoted into this slot keeps counting down rather than
                     // restarting a full lifetime.
-                    if (timed) {
+                    if (entry && isFinite(entry.expiresAt) && timed) {
                         const total = entry.expiresAt - entry.createdAt;
                         const remaining = Math.max(0, entry.expiresAt - Date.now());
                         life = total > 0 ? remaining / total : 0;

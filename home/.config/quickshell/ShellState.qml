@@ -6,9 +6,10 @@ import Quickshell.Services.Notifications
 Scope {
     id: root
 
-    property string time: ""
-    property string date: ""
-    property string dayName: ""
+    SystemClock { id: clock; precision: SystemClock.Minutes }
+    readonly property string time: clock.date.toLocaleString(Qt.locale(), "HH:mm")
+    readonly property string date: clock.date.toLocaleString(Qt.locale(), "d MMMM yyyy")
+    readonly property string dayName: clock.date.toLocaleString(Qt.locale(), "dddd")
 
     // Named once here and read by LevelsPanel's stream filter, so the tag and
     // the thing filtering on it cannot drift apart.
@@ -374,7 +375,8 @@ Scope {
     }
 
     function setBrightness(percent) {
-        runCommand(["brightnessctl", "set", Math.max(1, percent) + "%"]);
+        if (!hasBacklight) return;
+        runCommand(["brightnessctl", "-c", "backlight", "set", Math.max(1, percent) + "%"]);
         brightnessPercent = percent;
         metricRefreshTimer.restart();
     }
@@ -382,12 +384,13 @@ Scope {
     // Same reasoning as adjustVolume: reflect the step locally instead of
     // waiting on the refresh round-trip.
     function adjustBrightness(action) {
+        if (!hasBacklight) return;
         if (action === "up") {
             brightnessPercent = Math.min(100, brightnessPercent + 5);
-            runCommand(["brightnessctl", "set", "+5%"]);
+            runCommand(["brightnessctl", "-c", "backlight", "set", "+5%"]);
         } else if (action === "down") {
             brightnessPercent = Math.max(0, brightnessPercent - 5);
-            runCommand(["brightnessctl", "set", "5%-"]);
+            runCommand(["brightnessctl", "-c", "backlight", "set", "5%-"]);
         }
         showOsd("Brightness", brightnessPercent + "%", brightnessPercent, Icons.brightness);
         metricRefreshTimer.restart();
@@ -701,10 +704,10 @@ Scope {
 
     function refreshMetrics() {
         if (!volumeProcess.running) volumeProcess.running = true;
-        if (!brightnessProcess.running) brightnessProcess.running = true;
+        if (hasBacklight && !brightnessProcess.running) brightnessProcess.running = true;
         if (!networkProcess.running) networkProcess.running = true;
-        if (!cpuProcess.running) cpuProcess.running = true;
-        if (!memoryProcess.running) memoryProcess.running = true;
+        cpuStat.reload();
+        memoryInfo.reload();
         if (!temperatureProcess.running) temperatureProcess.running = true;
         if (!batteryProcess.running) batteryProcess.running = true;
     }
@@ -765,29 +768,53 @@ Scope {
         }
     }
 
+    // Discover LED paths on hotplug without spawning utilities on every tick.
     Process {
-        id: capsLockProcess
-        command: ["sh", "-c", "c=$(cat /sys/class/leds/*::capslock/brightness 2>/dev/null | sort -rn | head -1); echo ${c:-0}; k=$(cat /sys/class/leds/*::kbd_backlight/brightness 2>/dev/null | head -1); echo ${k:--1}"]
+        id: findLeds
+        command: ["sh", "-c", `
+            for led in /sys/class/leds/*::capslock/brightness /sys/class/leds/*::kbd_backlight/brightness; do
+                if [ -r "$led" ]; then echo "$led"; fi
+            done`]
         stdout: StdioCollector {
             onStreamFinished: {
-                const values = text.trim().split("\n");
-                root.updateCapsLock(values[0] || "0");
-                root.updateKeyboardBrightness(values[1] || "-1");
+                const paths = text.trim().split("\n");
+                const caps = paths.filter(p => p.includes("::capslock/"));
+                if (caps.join() !== root.capsPaths.join()) root.capsPaths = caps;
+                keyboardLed.path = paths.find(p => p.includes("::kbd_backlight/")) || "";
             }
         }
     }
-
-    Process {
-        id: clockProcess
-        command: ["date", "+%H:%M|%-d %B %Y|%A"]
-        running: true
-        stdout: StdioCollector {
-            onStreamFinished: {
-                const parts = text.trim().split("|");
-                root.time = parts[0] || "";
-                root.date = parts[1] || "";
-                root.dayName = parts[2] || "";
+    property var capsPaths: []
+    Timer {
+        interval: 15000; running: true; repeat: true; triggeredOnStart: true
+        onTriggered: if (!findLeds.running) findLeds.running = true
+    }
+    Instantiator {
+        id: capsLeds
+        model: root.capsPaths
+        delegate: FileView {
+            required property string modelData
+            path: modelData
+            printErrors: false
+        }
+    }
+    FileView {
+        id: keyboardLed
+        printErrors: false
+        onLoaded: root.updateKeyboardBrightness(text())
+    }
+    Timer {
+        interval: 300; repeat: true
+        running: capsLeds.count > 0 || keyboardLed.path !== ""
+        onTriggered: {
+            let active = false;
+            for (let i = 0; i < capsLeds.count; i++) {
+                const led = capsLeds.objectAt(i);
+                led.reload();
+                if (led.text().trim() === "1") active = true;
             }
+            if (capsLeds.count) root.updateCapsLock(active ? "1" : "0");
+            if (keyboardLed.path) keyboardLed.reload();
         }
     }
 
@@ -810,7 +837,7 @@ Scope {
 
     Process {
         id: brightnessProcess
-        command: ["brightnessctl", "-m"]
+        command: ["brightnessctl", "-c", "backlight", "-m"]
         stdout: StdioCollector {
             onStreamFinished: {
                 const percent = parseInt((text.trim().split(",")[3] || "").replace("%", ""));
@@ -914,29 +941,28 @@ Scope {
         }
     }
 
-    Process {
-        id: cpuProcess
-        command: ["cat", "/proc/stat"]
-        stdout: StdioCollector { onStreamFinished: root.updateCpu(text) }
+    FileView {
+        id: cpuStat
+        path: "/proc/stat"
+        onLoaded: root.updateCpu(text())
     }
 
-    Process {
-        id: memoryProcess
-        command: ["cat", "/proc/meminfo"]
-        stdout: StdioCollector {
-            onStreamFinished: {
-                const total = Number((text.match(/MemTotal:\s+(\d+)/) || [])[1]);
-                const available = Number((text.match(/MemAvailable:\s+(\d+)/) || [])[1]);
-                if (total) {
-                    root.memoryPercent = Math.round((1 - available / total) * 100);
-                    root.memory = root.memoryPercent + "%";
-                    const usedGb = (total - available) / 1048576;
-                    root.memoryDetail = usedGb.toFixed(1) + " of " + (total / 1048576).toFixed(0) + " GB";
-                    root.memoryUsedGb = usedGb;
-                    root.memoryTotalGb = total / 1048576;
-                } else {
-                    root.memory = "--";
-                }
+    FileView {
+        id: memoryInfo
+        path: "/proc/meminfo"
+        onLoaded: {
+            const contents = text();
+            const total = Number((contents.match(/MemTotal:\s+(\d+)/) || [])[1]);
+            const available = Number((contents.match(/MemAvailable:\s+(\d+)/) || [])[1]);
+            if (total) {
+                root.memoryPercent = Math.round((1 - available / total) * 100);
+                root.memory = root.memoryPercent + "%";
+                const usedGb = (total - available) / 1048576;
+                root.memoryDetail = usedGb.toFixed(1) + " of " + (total / 1048576).toFixed(0) + " GB";
+                root.memoryUsedGb = usedGb;
+                root.memoryTotalGb = total / 1048576;
+            } else {
+                root.memory = "--";
             }
         }
     }
@@ -1095,14 +1121,6 @@ Scope {
         ])
     }
     Timer { id: osdTimer; interval: 2200; onTriggered: root.osdVisible = false }
-    Timer {
-        interval: 300; running: true; repeat: true
-        onTriggered: { if (!capsLockProcess.running) capsLockProcess.running = true; }
-    }
-    Timer {
-        interval: 1000; running: true; repeat: true
-        onTriggered: { if (!clockProcess.running) clockProcess.running = true; }
-    }
     Timer { interval: 2500; running: true; repeat: true; onTriggered: root.refreshMetrics() }
     Timer { interval: 60000; running: true; repeat: true; onTriggered: root.saveBatteryBaseline() }
 

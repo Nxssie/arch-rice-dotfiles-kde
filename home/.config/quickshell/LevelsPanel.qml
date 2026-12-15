@@ -190,134 +190,137 @@ Popover {
         // that mutes, the name with its % on the right, the fader below.
         Tile {
             Layout.fillWidth: true
-            Layout.preferredHeight: 76
+            Layout.preferredHeight: outputColumn.implicitHeight + (levels.earLive ? 28 : 0)
 
-            RowLayout {
-                anchors.fill: parent
+            ColumnLayout {
+                id: outputColumn
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
                 anchors.leftMargin: 14
                 anchors.rightMargin: 10
                 spacing: 12
 
-                // The buds' batteries; clicking them opens the full ear panel.
-                Item {
-                    visible: levels.sinkIsEar && EarState.connected
-                    Layout.preferredWidth: 100
-                    Layout.preferredHeight: 60
-                    Row {
-                        anchors.centerIn: parent
-                        spacing: 6
-                        Repeater {
-                            model: [
-                                { "label": "L", "level": EarState.leftLevel },
-                                { "label": "R", "level": EarState.rightLevel }
-                            ]
-                            Column {
-                                id: bud
-                                required property var modelData
-                                spacing: 1
-                                Item {
-                                    width: 46; height: 46
-                                    Ring {
-                                        anchors.fill: parent
-                                        value: bud.modelData.level >= 0 ? bud.modelData.level : null
-                                        tone: bud.modelData.level >= 0 && bud.modelData.level <= 15 ? Theme.critical
-                                            : bud.modelData.level >= 0 && bud.modelData.level <= 30 ? Theme.warn
-                                            : Theme.accent
-                                    }
-                                    Text {
-                                        anchors.centerIn: parent
-                                        text: bud.modelData.level >= 0 ? bud.modelData.level : "—"
-                                        color: Theme.text
-                                        font.family: Theme.fontSans; font.pixelSize: Theme.fontLabel; font.weight: Font.ExtraBold
-                                    }
+                // Same shape as the mic and mixer rows: mute glyph, name, fader.
+                RowLayout {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: levels.earLive ? 48 : 76
+                    spacing: 12
+
+                    Rectangle {
+                        Layout.preferredWidth: 40
+                        Layout.preferredHeight: 40
+                        radius: 20
+                        color: levels.shellState.volumeMuted ? Theme.alpha(Theme.critical, 0.18) : Theme.accent
+                        Behavior on color { enabled: !Theme.switching; ColorAnimation { duration: Theme.motionMicro } }
+                        Text {
+                            anchors.centerIn: parent
+                            text: levels.sinkIsEar ? Icons.headphones
+                                : Icons.volume(levels.shellState.volumePercent, levels.shellState.volumeMuted)
+                            color: levels.shellState.volumeMuted ? Theme.critical : Theme.base
+                            font.family: Theme.fontIcon; font.pixelSize: 16
+                        }
+                        StateLayer { onClicked: levels.shellState.adjustVolume("mute") }
+                    }
+
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 8
+                        LevelHeading {
+                            name: levels.sinkName
+                            // Profile already sits in the header; the buds'
+                            // line says what they are doing instead.
+                            detail: {
+                                if (levels.earLive && EarState.mode.length > 0)
+                                    return EarState.mode === "nc" ? "NC · " + EarState.ncLevel
+                                        : EarState.mode === "transparency" ? "transparency" : "noise control off";
+                                return levels.activeBluetoothMode ? levels.activeBluetoothMode.description : "";
+                            }
+                            percent: levels.shellState.volumePercent
+                            muted: levels.shellState.volumeMuted
+                        }
+                        Fader {
+                            Layout.fillWidth: true
+                            value: levels.shellState.volumePercent
+                            muted: levels.shellState.volumeMuted
+                            node: levels.open ? levels.sink : null
+                            onMoved: value => levels.shellState.setVolume(value)
+                        }
+                    }
+
+                    // Unfolds the earbuds' full controls (when they're the
+                    // output) plus the other outputs and the Bluetooth profile.
+                    Rectangle {
+                        visible: levels.earLive || levels.sinks.length > 1 || levels.bluetoothModes.length > 0
+                        Layout.preferredWidth: 30
+                        Layout.preferredHeight: 30
+                        radius: 15
+                        color: levels.outputPickerOpen ? Theme.alpha(Theme.accent, 0.16) : "transparent"
+                        Text {
+                            anchors.centerIn: parent
+                            text: Icons.chevron
+                            rotation: levels.outputPickerOpen ? 270 : 90
+                            color: levels.outputPickerOpen ? Theme.accent : Theme.textFaint
+                            font.family: Theme.fontIcon; font.pixelSize: 10
+                            Behavior on rotation { NumberAnimation { duration: Theme.motionMicro } }
+                        }
+                        StateLayer { onClicked: levels.outputPickerOpen = !levels.outputPickerOpen }
+                    }
+                }
+
+                // The buds: both batteries, then the noise mode across the rest.
+                RowLayout {
+                    visible: levels.earLive
+                    Layout.fillWidth: true
+                    Layout.rightMargin: 40
+                    spacing: 12
+
+                    Repeater {
+                        model: [
+                            { "label": "L", "level": EarState.leftLevel },
+                            { "label": "R", "level": EarState.rightLevel }
+                        ]
+                        RowLayout {
+                            id: bud
+                            required property var modelData
+                            spacing: 6
+                            Text {
+                                text: bud.modelData.label
+                                color: Theme.textFaint
+                                font.family: Theme.fontMono; font.pixelSize: Theme.fontCaption
+                            }
+                            Item {
+                                Layout.preferredWidth: 40
+                                Layout.preferredHeight: 40
+                                Ring {
+                                    anchors.fill: parent
+                                    value: bud.modelData.level >= 0 ? bud.modelData.level : null
+                                    tone: bud.modelData.level >= 0 && bud.modelData.level <= 15 ? Theme.critical
+                                        : bud.modelData.level >= 0 && bud.modelData.level <= 30 ? Theme.warn
+                                        : Theme.accent
                                 }
                                 Text {
-                                    anchors.horizontalCenter: parent.horizontalCenter
-                                    text: bud.modelData.label
-                                    color: Theme.textFaint
-                                    font.family: Theme.fontMono; font.pixelSize: Theme.fontCaption
+                                    anchors.centerIn: parent
+                                    text: bud.modelData.level >= 0 ? bud.modelData.level : "—"
+                                    color: Theme.text
+                                    font.family: Theme.fontSans; font.pixelSize: Theme.fontCaption; font.weight: Font.Bold
                                 }
                             }
                         }
                     }
-                    StateLayer {
-                        radius: Theme.radiusSmall
-                        onClicked: levels.outputPickerOpen = !levels.outputPickerOpen
-                    }
-                }
-                // The glyph is the mute switch, like the mic and every mixer icon.
-                Rectangle {
-                    visible: !(levels.sinkIsEar && EarState.connected)
-                    Layout.preferredWidth: 40
-                    Layout.preferredHeight: 40
-                    radius: 20
-                    color: levels.shellState.volumeMuted ? Theme.alpha(Theme.critical, 0.18) : Theme.accent
-                    Behavior on color { enabled: !Theme.switching; ColorAnimation { duration: Theme.motionMicro } }
-                    Text {
-                        anchors.centerIn: parent
-                        text: levels.sinkIsEar ? Icons.headphones
-                            : Icons.volume(levels.shellState.volumePercent, levels.shellState.volumeMuted)
-                        color: levels.shellState.volumeMuted ? Theme.critical : Theme.base
-                        font.family: Theme.fontIcon; font.pixelSize: 16
-                    }
-                    StateLayer { onClicked: levels.shellState.adjustVolume("mute") }
-                }
 
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    spacing: 8
-                    LevelHeading {
-                        name: levels.sinkName
-                        // Profile already sits in the header; the buds'
-                        // line says what they are doing instead.
-                        detail: {
-                            if (levels.sinkIsEar && EarState.connected && EarState.mode.length > 0)
-                                return EarState.mode === "nc" ? "NC · " + EarState.ncLevel
-                                    : EarState.mode === "transparency" ? "transparency" : "noise control off";
-                            return levels.activeBluetoothMode ? levels.activeBluetoothMode.description : "";
-                        }
-                        percent: levels.shellState.volumePercent
-                        muted: levels.shellState.volumeMuted
-                    }
-                    Fader {
+                    Segment {
                         Layout.fillWidth: true
-                        value: levels.shellState.volumePercent
-                        muted: levels.shellState.volumeMuted
-                        node: levels.open ? levels.sink : null
-                        onMoved: value => levels.shellState.setVolume(value)
+                        Layout.leftMargin: 8
+                        segmentHeight: 30
+                        options: [
+                            { "key": "nc", "label": "Noise cancelling" },
+                            { "key": "transparency", "label": "Transparency" },
+                            { "key": "off", "label": "Off" }
+                        ]
+                        current: EarState.mode
+                        onPicked: key => EarState.setMode(key)
                     }
-                }
-
-                Segment {
-                    visible: levels.sinkIsEar && EarState.connected
-                    Layout.preferredWidth: 196
-                    segmentHeight: 30
-                    options: [
-                        { "key": "nc", "label": "NC" },
-                        { "key": "transparency", "label": "Amb" },
-                        { "key": "off", "label": "Off" }
-                    ]
-                    current: EarState.mode
-                    onPicked: key => EarState.setMode(key)
-                }
-
-                // Unfolds the earbuds' full controls (when they're the
-                // output) plus the other outputs and the Bluetooth profile.
-                Rectangle {
-                    visible: levels.earLive || levels.sinks.length > 1 || levels.bluetoothModes.length > 0
-                    Layout.preferredWidth: 30
-                    Layout.preferredHeight: 30
-                    radius: 15
-                    color: levels.outputPickerOpen ? Theme.alpha(Theme.accent, 0.16) : "transparent"
-                    Text {
-                        anchors.centerIn: parent
-                        text: Icons.chevron
-                        rotation: levels.outputPickerOpen ? 270 : 90
-                        color: levels.outputPickerOpen ? Theme.accent : Theme.textFaint
-                        font.family: Theme.fontIcon; font.pixelSize: 10
-                        Behavior on rotation { NumberAnimation { duration: Theme.motionMicro } }
-                    }
-                    StateLayer { onClicked: levels.outputPickerOpen = !levels.outputPickerOpen }
                 }
             }
         }
