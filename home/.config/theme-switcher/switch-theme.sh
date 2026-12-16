@@ -171,5 +171,19 @@ else
     echo "  ✗ Could not derive SDDM colours, skipping"
 fi
 
+# Limine boot menu. Writing the ESP and re-signing Limine needs root, so this
+# only says when the boot menu is behind; setup-limine.sh records the theme
+# it applied in a world-readable file.
+if [ -f /var/lib/rice-limine/theme ] || [ -f /etc/boot/hooks/post.d/95-rice-limine-fallback ]; then
+    echo "Checking Limine boot menu..."
+    LIMINE_THEME=$(cat /var/lib/rice-limine/theme 2>/dev/null || echo unknown)
+    if [ "$LIMINE_THEME" = "$THEME_NAME" ]; then
+        echo "  ✓ Limine already uses '$THEME_NAME'"
+    else
+        echo "  · Limine still uses '$LIMINE_THEME'; to follow '$THEME_NAME' run:"
+        echo "      sudo ~/.config/theme-switcher/setup-limine.sh"
+    fi
+fi
+
 echo ""
 echo "Theme '$THEME_NAME' applied successfully!"
