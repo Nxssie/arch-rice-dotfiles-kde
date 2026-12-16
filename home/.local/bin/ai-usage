@@ -350,8 +350,9 @@ def go_plan():
 
     No API names the plan: the only trace is `usage.opencode.billing_source`
     on a Go reply ("go", "go-plus", "go-teams"; "balance" past the limits).
-    So once per GO_PLAN_TTL_H one 1-token request asks for it, with the
-    Console sign-in OpenCode stores (about $0.00001 of allowance).
+    So after you use Go, at most once per GO_PLAN_TTL_H, one 1-token request
+    asks for it with the Console sign-in OpenCode stores (about $0.00001 of
+    allowance). Without new Go activity nothing is sent and the last plan stays.
     """
     cache = load_cache("go-plan.json")
     now = time.time()
@@ -360,6 +361,11 @@ def go_plan():
     try:
         con = sqlite3.connect(f"file:{HOME}/.local/share/opencode/opencode.db?mode=ro", uri=True, timeout=2)
         try:
+            used = con.execute("select 1 from session_message where time_created > ?"
+                               " and json_extract(data,'$.model.providerID') = 'opencode-go' limit 1",
+                               (int(cache.get("checkedAt", 0) * 1000),)).fetchone()
+            if not used:
+                return cache.get("plan")
             row = con.execute("select value from credential where integration_id = 'opencode'"
                               " and active = 1 limit 1").fetchone()
         finally:
