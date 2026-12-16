@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# 95-rice-limine-fallback — limine-entry-tool post hook, installed (copied, not
+# linked) to /etc/boot/hooks/post.d/ by setup-limine.sh.
+#
+# 90-limine-enroll-config re-enrolls the limine.conf hash into
+# EFI/limine/limine_x64.efi and signs it, but leaves the fallback
+# EFI/BOOT/BOOTX64.EFI alone. When the fallback is a copy of Limine it carries
+# the old hash and would refuse to boot, so copy the freshly enrolled binary
+# over it. Only touches a fallback that already is Limine.
+# Exit codes 1-99 are non-fatal for the calling tool.
+
+LIMINE_FUNCTIONS_PATH=/usr/lib/limine/limine-common-functions
+# shellcheck disable=SC1090
+source "$LIMINE_FUNCTIONS_PATH" || exit 1
+initialize_header || exit 1
+is_uefi || exit 0
+
+src=$BINARY_TARGET_PATH
+dst=$BINARY_FALLBACK_PATH
+[[ -f $src && -f $dst ]] || exit 0
+# Not Limine (e.g. shim or another loader): leave it.
+grep -aq 'Limine' "$dst" || exit 0
+cmp -s "$src" "$dst" && exit 0
+
+if ! cp -- "$src" "$dst.new" || ! mv -f -- "$dst.new" "$dst"; then
+    rm -f -- "$dst.new"
+    error_msg "Could not refresh the Limine fallback '$dst'."
+    exit 2
+fi
+sync -f "$dst"
+# The copy is already signed by 90-limine-enroll-config; sbctl skips a file
+# that already carries its signature.
+if is_sb_installed && ! sbctl sign "$dst" >/dev/null; then
+    error_msg "Could not sign the Limine fallback '$dst'."
+    exit 3
+fi
+exit 0
