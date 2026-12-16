@@ -13,7 +13,9 @@ Prints one JSON object:
   freeModels: { go: [...], zen: [...] }   OpenCode's promotional free models
              [{id, name, released, isNew, beta, paidInGo, trains}] from models.dev,
              fetched at most every FREE_TTL_H; paidInGo marks a Zen freebie
-             whose regular version would spend the Go quota.
+             whose regular version would spend the Go quota;
+             limits: {zen|go: {since, resetsAt}} while OpenCode refuses
+             that plan's free models (from its stored 429s).
 
 Plan limits, same sources T3 Code uses (reverse engineered from its bundle):
   1. T3's own caches (~/.t3/caches/*.json) when T3 refreshed them < T3_FRESH_MIN
@@ -530,6 +532,49 @@ def free_models():
     return {"go": go, "zen": [e for e in listed("opencode") if e["id"] not in {g["id"] for g in go}]}
 
 
+FREE_LIMIT_FALLBACK_H = 24
+
+
+def free_limits():
+    """Free quota OpenCode refused, per plan: {zen|go: {since, resetsAt}}.
+
+    No API reports the free allowance; the only trace is the 429 OpenCode
+    stores on the failed message (error.type provider.quota), whose
+    retryAfterMs says when it lifts. A later answer from a free model on the
+    same plan means it already lifted. Without retryAfterMs the warning holds
+    for FREE_LIMIT_FALLBACK_H.
+    """
+    db = HOME + "/.local/share/opencode/opencode.db"
+    out = {}
+    if not os.path.exists(db):
+        return out
+    now_ms = NOW.timestamp() * 1000
+    con = sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=2)
+    try:
+        for pid, plan in (("opencode", "zen"), ("opencode-go", "go")):
+            free = ("json_extract(data,'$.model.providerID') = ?"
+                    " and json_extract(data,'$.model.id') like '%-free'")
+            row = con.execute(
+                "select time_created, json_extract(data,'$.error.retryAfterMs') from session_message"
+                f" where {free} and json_extract(data,'$.error.type') = 'provider.quota'"
+                " order by time_created desc limit 1", (pid,)).fetchone()
+            if not row:
+                continue
+            since, retry = row
+            until = since + retry if retry else since + FREE_LIMIT_FALLBACK_H * 3600_000
+            if until <= now_ms:
+                continue
+            lifted = con.execute(
+                f"select 1 from session_message where {free} and time_created > ?"
+                " and json_extract(data,'$.finish') is not null"
+                " and json_extract(data,'$.finish') != 'error' limit 1", (pid, since)).fetchone()
+            if not lifted:
+                out[plan] = {"since": iso(since / 1000), "resetsAt": iso(until / 1000) if retry else ""}
+    finally:
+        con.close()
+    return out
+
+
 def opencode_days():
     days = {}
     db = HOME + "/.local/share/opencode/opencode.db"
@@ -600,6 +645,10 @@ def main():
     if any(p and p["name"] == "OpenCode Go" and p.get("windows") for p in providers):
         try:
             free = free_models()
+        except Exception:
+            pass
+        try:
+            free["limits"] = free_limits()
         except Exception:
             pass
     print(json.dumps({"aiUsage": {"providers": providers, "refreshedAt": NOW.isoformat()},

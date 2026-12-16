@@ -15,6 +15,13 @@ Rectangle {
     readonly property int trainCount: models.filter(m => m.trains).length
     readonly property int newCount: models.filter(m => m.isNew).length
     readonly property color brand: Brand.colorOf("OpenCode Go")
+    // Plans whose free quota OpenCode is refusing: [{ plan, since, resetsAt }].
+    readonly property var limits: {
+        const l = (Hyperion.aiFreeModels && Hyperion.aiFreeModels.limits) || {};
+        return [["Go", l.go], ["Zen", l.zen]].filter(e => e[1])
+            .map(e => Object.assign({ plan: e[0] }, e[1]));
+    }
+    function limited(plan) { return limits.some(l => l.plan === plan); }
     visible: models.length > 0
     implicitHeight: visible ? column.implicitHeight + 32 : 0
     radius: Theme.radiusPlatter
@@ -55,6 +62,32 @@ Rectangle {
                 }
             }
         }
+        // No API reports the free allowance: this comes from the 429 OpenCode
+        // stored when it refused a free model, and lifts at its Retry-After.
+        Repeater {
+            model: free.limits
+            Rectangle {
+                required property var modelData
+                Layout.fillWidth: true
+                implicitHeight: limitText.implicitHeight + 14
+                radius: 8
+                color: Theme.alpha(Theme.warn, 0.12)
+                border.width: 1
+                border.color: Theme.alpha(Theme.warn, 0.35)
+                Text {
+                    id: limitText
+                    anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; margins: 10 }
+                    readonly property string hhmm: modelData.resetsAt
+                        ? Qt.formatTime(new Date(modelData.resetsAt), "HH:mm") : ""
+                    text: modelData.plan + " free limit reached"
+                        + (hhmm ? " · back at " + hhmm
+                                : " at " + Qt.formatTime(new Date(modelData.since), "HH:mm"))
+                    color: Theme.text
+                    elide: Text.ElideRight
+                    font.family: Theme.fontSans; font.pixelSize: Theme.fontLabel; font.weight: Font.Medium
+                }
+            }
+        }
         GridLayout {
             Layout.fillWidth: true
             // As many columns as fit, then evened out so no row ends with
@@ -69,6 +102,7 @@ Rectangle {
                     required property var modelData
                     entry: modelData
                     brand: free.brand
+                    opacity: free.limited(modelData.plan) ? 0.45 : 1
                     Layout.fillWidth: true
                     Layout.preferredWidth: 1
                 }
