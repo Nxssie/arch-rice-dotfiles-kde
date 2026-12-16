@@ -5,6 +5,8 @@ Prints one JSON object:
   aiUsage: { providers: [{name, status, error, windows: [{label, usedPercent,
              resetsAt, windowSeconds}], credits: [{label, usedPercent,
              resetsAt, limit?}]}], refreshedAt }
+           OpenCode Go also has displayName, its plan ("OpenCode Go Plus"),
+           probed once a day by go_plan() since no API reports it.
            credits are pay-as-you-go balances (OpenCode Zen budget, Codex
            monthly credit limit): shown apart, never in the bar's number;
            limit is in dollars when known.
@@ -339,6 +341,51 @@ def fetch_opencode_go():
             win("Monthly", "monthly", go["monthly"]["percent"], ms(go["monthly"].get("resetsAt")))]}
 
 
+GO_PLAN_TTL_H = 24
+GO_PLANS = {"go": "OpenCode Go", "go-plus": "OpenCode Go Plus", "go-teams": "OpenCode Go Teams"}
+
+
+def go_plan():
+    """Display name of the active Go plan, or None if unknown.
+
+    No API names the plan: the only trace is `usage.opencode.billing_source`
+    on a Go reply ("go", "go-plus", "go-teams"; "balance" past the limits).
+    So once per GO_PLAN_TTL_H one 1-token request asks for it, with the
+    Console sign-in OpenCode stores (about $0.00001 of allowance).
+    """
+    cache = load_cache("go-plan.json")
+    now = time.time()
+    if cache.get("checkedAt", 0) > now - GO_PLAN_TTL_H * 3600 or cache.get("retryAt", 0) > now:
+        return cache.get("plan")
+    try:
+        con = sqlite3.connect(f"file:{HOME}/.local/share/opencode/opencode.db?mode=ro", uri=True, timeout=2)
+        try:
+            row = con.execute("select value from credential where integration_id = 'opencode'"
+                              " and active = 1 limit 1").fetchone()
+        finally:
+            con.close()
+        cred = json.loads(row[0])
+        token = cred.get("access") or cred.get("key")
+        body = json.dumps({"model": "deepseek-v4.1-flash", "max_tokens": 1,
+                           "messages": [{"role": "user", "content": "hi"}]}).encode()
+        req = urllib.request.Request(
+            "https://opencode.ai/zen/go/v1/chat/completions", data=body,
+            headers={"Authorization": "Bearer " + token, "Content-Type": "application/json",
+                     "x-opencode-org-id": (cred.get("metadata") or {}).get("orgID") or "",
+                     "x-opencode-session": "ai-usage-plan", "User-Agent": "ai-usage/1.0"})
+        with urllib.request.urlopen(req, timeout=30) as r:
+            source = ((json.load(r).get("usage") or {}).get("opencode") or {}).get("billing_source")
+        plan = GO_PLANS.get(source)
+        if not plan:
+            # Paid from the balance (limits reached): says nothing of the plan.
+            raise ValueError(f"billing_source {source!r}")
+        cache = {"checkedAt": now, "plan": plan}
+    except Exception:
+        cache = {**cache, "retryAt": now + 3600}
+    save_cache("go-plan.json", cache)
+    return cache.get("plan")
+
+
 def fetch_nan():
     try:
         data = http_json("https://api.nan.builders/v1/usage",
@@ -641,8 +688,14 @@ def main():
         # Claude/Codex credits only matter once something was spent on them.
         if provider["name"] != "OpenCode Go":
             provider["credits"] = [c for c in provider.get("credits") or [] if c["usedPercent"] > 0]
+    go = next((p for p in providers if p["name"] == "OpenCode Go" and p.get("windows")), None)
+    if go:
+        try:
+            go["displayName"] = go_plan() or go["name"]
+        except Exception:
+            pass
     free = {"go": [], "zen": []}
-    if any(p and p["name"] == "OpenCode Go" and p.get("windows") for p in providers):
+    if go:
         try:
             free = free_models()
         except Exception:

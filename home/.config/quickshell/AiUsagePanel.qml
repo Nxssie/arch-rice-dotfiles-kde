@@ -340,7 +340,8 @@ Popover {
                 }
                 Label {
                     anchors.verticalCenter: parent.verticalCenter
-                    text: tile.provider.name
+                    // The plan when the source knows it ("OpenCode Go Plus").
+                    text: tile.provider.displayName || tile.provider.name
                     color: Theme.text
                     font.pixelSize: Theme.fontTitle - 1
                     font.weight: Font.Bold
