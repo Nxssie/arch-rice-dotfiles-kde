@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Rice: show now playing
+Exec=qs ipc call shell miniPlayer
+NoDisplay=true
+X-KDE-GlobalAccel-CommandShortcut=true

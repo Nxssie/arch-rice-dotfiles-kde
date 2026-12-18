@@ -11,6 +11,7 @@ function publish() {
             title: w.caption || "",
             active: w === active,
             minimized: w.minimized,
+            fullScreen: w.fullScreen,
             output: w.output ? w.output.name : ""
         }));
     callDBus("org.rice.Windows", "/", "org.rice.Windows", "Update", JSON.stringify(list));
@@ -30,6 +31,7 @@ function watch(w) {
     w.captionChanged.connect(() => keepAbove(w));
     w.captionChanged.connect(publish);
     w.minimizedChanged.connect(publish);
+    w.fullScreenChanged.connect(publish);
     w.outputChanged.connect(publish);
 }
 workspace.windowList().forEach(watch);

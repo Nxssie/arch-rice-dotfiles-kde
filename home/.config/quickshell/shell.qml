@@ -3,6 +3,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Wayland
 import Quickshell.Io
+import Quickshell.Services.Mpris
 import Quickshell.Wayland
 
 // Orchestration only. The bar is per-screen; transient surfaces (panels,
@@ -35,6 +36,54 @@ Scope {
     // One-shot: the Audio panel opens with its earbuds drawer unfolded.
     property bool levelsExpand: false
     property bool themeCarouselOpen: false
+
+    // Now playing over a game (MediaTab.qml in MiniPlayer.qml): a tab hanging
+    // from the top edge on the overlay layer, the one layer KWin keeps over a
+    // focused fullscreen window. Games only: with no focused fullscreen
+    // window it does not show. Not a panel: it comes and goes on its own, so
+    // it is not in panelFlags. It peeks for a few seconds: on the shortcut
+    // (Meta+Shift+M) and when a music player changes track. Hovering keeps it
+    // up. Its screen is latched when it appears.
+    property bool miniPlayerOpen: false
+    property bool miniPlayerHovered: false
+    property string miniPlayerScreen: ""
+    // The surface outlives the tab by its retract animation.
+    property bool miniPlayerOverlayLoaded: false
+    function peekMiniPlayer() {
+        if (!miniPlayerOpen) {
+            const game = DockState.windows.find(w => w.active && w.fullScreen && w.output);
+            if (!game) return;
+            miniPlayerScreen = game.output;
+            miniPlayerUnload.stop();
+            miniPlayerOverlayLoaded = true;
+            // A frame later, so a freshly loaded surface maps with the tab
+            // closed and then animates it open.
+            Qt.callLater(() => root.miniPlayerOpen = true);
+        }
+        miniPlayerHide.restart();
+    }
+    Timer {
+        id: miniPlayerHide
+        interval: 4000
+        onTriggered: if (root.miniPlayerHovered) restart(); else root.miniPlayerOpen = false
+    }
+    onMiniPlayerHoveredChanged: if (!miniPlayerHovered && miniPlayerOpen) miniPlayerHide.restart()
+    onMiniPlayerOpenChanged: if (!miniPlayerOpen) { miniPlayerHovered = false; miniPlayerUnload.restart(); }
+    Timer {
+        id: miniPlayerUnload
+        interval: Theme.durationSpatial + 100
+        onTriggered: root.miniPlayerOverlayLoaded = false
+    }
+
+    // Track changes only peek for music players: a browser publishes every
+    // YouTube video too, and that was noise. Matched on the MPRIS bus name.
+    readonly property var peekPlayers: ["limusic"]
+    readonly property string nowPlaying: {
+        const p = Mpris.players.values.find(c => c.isPlaying
+            && peekPlayers.includes((c.dbusName || "").replace(/^org\.mpris\.MediaPlayer2\./, "")));
+        return p ? (p.trackTitle || "") : "";
+    }
+    onNowPlayingChanged: if (nowPlaying.length > 0) peekMiniPlayer()
 
     // The screen that owns whatever is currently open, latched when it opens
     // and held until it closes. Panels used to derive their screen from the
@@ -217,6 +266,7 @@ Scope {
         function settings(): void { root.toggleSettings(); }
         function earbuds(): void { root.showEarbuds(); }
         function close(): void { root.closePanels(); }
+        function miniPlayer(): void { root.peekMiniPlayer(); }
     }
 
     // Plain JSON beside the shell config — inspectable and hand-editable, no
@@ -255,6 +305,15 @@ Scope {
     Variants {
         model: Quickshell.screens
         Dock {}
+    }
+
+    LazyLoader {
+        active: root.miniPlayerOverlayLoaded
+        MiniPlayer {
+            shell: root
+            screen: Quickshell.screens.find(s => s.name === root.miniPlayerScreen)
+                || Quickshell.screens[0]
+        }
     }
 
     Variants {
