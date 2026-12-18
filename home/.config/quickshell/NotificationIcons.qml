@@ -22,7 +22,7 @@ Singleton {
                        (n.appName || "").trim().toLowerCase().replace(/\s+/g, "-")];
         for (const name of names) {
             if (!name) continue;
-            const path = Quickshell.iconPath(name, true);
+            const path = AppIcons.lookup(name);
             if (path) return path;
         }
         return "";
