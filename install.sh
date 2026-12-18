@@ -85,6 +85,12 @@ if [ -f /usr/lib/systemd/user/hex.service ]; then
     systemctl --user enable hex.service >/dev/null 2>&1 ||
         echo "warning: could not enable hex.service (systemctl --user status hex)"
 fi
+# New-mail notifications from Thunderbird's accounts, with Thunderbird closed.
+if [ -d "$HOME/.thunderbird" ]; then
+    systemctl --user daemon-reload
+    systemctl --user enable mail-notify.service >/dev/null 2>&1 ||
+        echo "warning: could not enable mail-notify (systemctl --user status mail-notify)"
+fi
 echo "Installed. Backups (if any): $BK"
 echo "New global shortcut? ~/.local/bin/rice-shortcuts bind <file>.desktop Meta+X"
 echo "Do NOT restart app-rice\\x2dquickshell@autostart.service (kills apps in its cgroup)."

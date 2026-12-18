@@ -29,6 +29,7 @@ Después cierra sesión y vuelve a entrar: Quickshell arranca solo desde
 | `hyprctl` para ventanas y escritorios | Script de KWin `rice-windows` + puente D-Bus `~/.local/bin/rice-windows` para el dock |
 | `quickshell-lock`, `quickshell-idle` | Bloqueo de Plasma con greeter propio (`~/.local/share/plasma/shells/rice`, colores del tema activo) e inactividad de Plasma |
 | autostart en `hyprland.lua` | `~/.config/autostart/rice-*.desktop` |
+| Thunderbird siempre abierto y oculto (`special:mail`) para los avisos de correo | `mail-notify.service`: IMAP IDLE con las cuentas y contraseñas del perfil de Thunderbird, que queda como app normal |
 
 Añadidos de esta versión: dock con apps fijadas, panel de baterías de
 periféricos (`device-battery`), panel de atajos con buscador (Meta+K,
@@ -65,7 +66,7 @@ copias), así que se edita aquí y el escritorio lo recoge al momento.
 | `.config/quickshell/` | el shell |
 | `.config/theme-switcher/` | 7 temas, `switch-theme.sh`, el tema de SDDM |
 | `.config/autostart/` | Quickshell y el historial del portapapeles |
-| `.config/systemd/user/` | override del servicio de Ghostty |
+| `.config/systemd/user/` | override del servicio de Ghostty, `mail-notify` |
 | `.config/tmux/theme.conf` | tema de tmux |
 | `.local/bin/` | scripts del shell, sincronización de temas, baterías, atajos |
 | `.local/share/applications/` | los `rice-*.desktop` de los atajos |

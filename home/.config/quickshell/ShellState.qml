@@ -297,8 +297,9 @@ Scope {
     property alias trackedNotifications: notificationServer.trackedNotifications
     readonly property int notificationCount: trackedNotifications.values.length
 
-    // Thunderbird runs hidden (thunderbird-daemon.service, special:mail). The
-    // bar's mail shortcut is optional; its dot shows while a Thunderbird
+    // New mail is announced by ~/.local/bin/mail-notify (mail-notify.service)
+    // under Thunderbird's name, so it works with Thunderbird closed. The
+    // bar's mail shortcut is optional; its dot shows while such a
     // notification is pending, and opening mail clears them.
     readonly property var mailNotifications: trackedNotifications.values.filter(n => isMailNotification(n))
     function isMailNotification(notification) {

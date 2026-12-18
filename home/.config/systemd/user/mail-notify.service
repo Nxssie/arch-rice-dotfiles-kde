@@ -1,0 +1,14 @@
+# New-mail notifications with Thunderbird closed: IMAP IDLE on the INBOX of
+# every account in Thunderbird's profile (see ~/.local/bin/mail-notify).
+[Unit]
+Description=New mail notifications (Thunderbird accounts, IMAP IDLE)
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+ExecStart=%h/.local/bin/mail-notify
+Restart=on-failure
+RestartSec=30
+
+[Install]
+WantedBy=graphical-session.target

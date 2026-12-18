@@ -1,0 +1,250 @@
+#!/usr/bin/python3
+"""Desktop notifications for new mail, with Thunderbird closed.
+
+  mail-notify           watch the INBOX of every IMAP account in Thunderbird's
+                        default profile (IMAP IDLE) and notify new messages
+  mail-notify accounts  list the accounts it would watch
+
+Thunderbird stays the only source: accounts come from the profile's prefs.js
+and passwords from its saved logins (decrypted with the system NSS, which
+needs the profile without a primary password). Nothing is copied elsewhere.
+Notifications go out under Thunderbird's name and desktop entry, so the bar
+treats them as mail; clicking one opens Thunderbird. Runs as
+mail-notify.service.
+"""
+import base64
+import ctypes
+import email
+import email.header
+import email.utils
+import imaplib
+import json
+import os
+import re
+import ssl
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+
+TB = Path.home() / ".thunderbird"
+IDLE_SECONDS = 9 * 60   # re-IDLE often: a dead connection shows up within this
+LAUNCH = [str(Path.home() / ".local/bin/launch-here"), "thunderbird"]
+
+
+def log(*args):
+    print(*args, file=sys.stderr, flush=True)
+
+
+def default_profile():
+    for ini in ("installs.ini", "profiles.ini"):
+        try:
+            text = (TB / ini).read_text()
+        except OSError:
+            continue
+        m = re.search(r"^Default=(.+)$", text, re.M)
+        if m and (TB / m.group(1)).is_dir():
+            return TB / m.group(1)
+    sys.exit("mail-notify: no Thunderbird profile found")
+
+
+def read_prefs(profile):
+    prefs = {}
+    pat = re.compile(r'^user_pref\("([^"]+)",\s*(.*)\);$')
+    for line in (profile / "prefs.js").read_text().splitlines():
+        m = pat.match(line)
+        if m:
+            try:
+                prefs[m.group(1)] = json.loads(m.group(2))
+            except ValueError:
+                pass
+    return prefs
+
+
+def imap_accounts(profile):
+    """IMAP servers of the configured accounts, in Thunderbird's order."""
+    prefs = read_prefs(profile)
+    out = []
+    for acc in prefs.get("mail.accountmanager.accounts", "").split(","):
+        srv = prefs.get(f"mail.account.{acc}.server")
+        p = lambda k, d=None: prefs.get(f"mail.server.{srv}.{k}", d)
+        if not srv or p("type") != "imap" or p("hidden") or not p("check_new_mail", True):
+            continue
+        out.append({
+            "host": p("realhostname") or p("hostname"),
+            "user": p("realuserName") or p("userName"),
+            "port": p("port", 993),
+            # 3 = SSL/TLS, 2 = STARTTLS, anything else plain
+            "security": {3: "ssl", 2: "starttls"}.get(p("socketType", 3), "plain"),
+        })
+    return out
+
+
+class SECItem(ctypes.Structure):
+    _fields_ = [("type", ctypes.c_uint), ("data", ctypes.c_void_p), ("len", ctypes.c_uint)]
+
+
+def saved_passwords(profile):
+    """{(host, user): password} from Thunderbird's logins (imap:// only)."""
+    logins = json.loads((profile / "logins.json").read_text()).get("logins", [])
+    nss = ctypes.CDLL("libnss3.so")
+    nss.NSS_Init.argtypes = [ctypes.c_char_p]
+    nss.PK11_GetInternalKeySlot.restype = ctypes.c_void_p
+    nss.PK11_NeedLogin.argtypes = [ctypes.c_void_p]
+    nss.PK11_CheckUserPassword.argtypes = [ctypes.c_void_p, ctypes.c_char_p]
+    nss.PK11_FreeSlot.argtypes = [ctypes.c_void_p]
+    nss.PK11SDR_Decrypt.argtypes = [ctypes.POINTER(SECItem), ctypes.POINTER(SECItem), ctypes.c_void_p]
+    nss.SECITEM_ZfreeItem.argtypes = [ctypes.POINTER(SECItem), ctypes.c_int]
+    if nss.NSS_Init(b"sql:" + str(profile).encode()) != 0:
+        raise RuntimeError("NSS_Init failed")
+    try:
+        slot = nss.PK11_GetInternalKeySlot()
+        locked = nss.PK11_NeedLogin(slot) and nss.PK11_CheckUserPassword(slot, b"") != 0
+        nss.PK11_FreeSlot(slot)
+        if locked:
+            raise RuntimeError("Thunderbird's primary password is set; cannot read logins")
+
+        def decrypt(b64):
+            raw = base64.b64decode(b64)
+            buf = ctypes.create_string_buffer(raw, len(raw))
+            inp = SECItem(0, ctypes.cast(buf, ctypes.c_void_p), len(raw))
+            out = SECItem(0, None, 0)
+            if nss.PK11SDR_Decrypt(ctypes.byref(inp), ctypes.byref(out), None) != 0:
+                raise RuntimeError("cannot decrypt a saved login")
+            value = ctypes.string_at(out.data, out.len).decode()
+            nss.SECITEM_ZfreeItem(ctypes.byref(out), 0)
+            return value
+
+        found = {}
+        for entry in logins:
+            if not entry.get("hostname", "").startswith("imap://"):
+                continue
+            host = entry["hostname"][len("imap://"):]
+            found[(host, decrypt(entry["encryptedUsername"]))] = decrypt(entry["encryptedPassword"])
+        return found
+    finally:
+        nss.NSS_Shutdown()
+
+
+def decode(value):
+    try:
+        return str(email.header.make_header(email.header.decode_header(value or "")))
+    except Exception:
+        return value or ""
+
+
+def escape(text):
+    # The notification body may be read as markup.
+    return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+def notify(sender, subject, account):
+    def run():
+        r = subprocess.run(
+            ["notify-send", "--app-name=Thunderbird", "--icon=org.mozilla.Thunderbird",
+             "--hint=string:desktop-entry:org.mozilla.Thunderbird",
+             "--action=default=Open", sender, escape(f"{subject} · {account}")],
+            capture_output=True, text=True)
+        if r.stdout.strip() == "default":
+            subprocess.Popen(LAUNCH, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    threading.Thread(target=run, daemon=True).start()
+
+
+class Watcher(threading.Thread):
+    def __init__(self, account, passwords):
+        super().__init__(daemon=True)
+        self.acc = account
+        self.passwords = passwords
+        self.name = f'{account["user"]}@{account["host"]}'
+
+    def password(self, reload=False):
+        if reload:
+            self.passwords.update(saved_passwords(default_profile()))
+        return self.passwords.get((self.acc["host"], self.acc["user"]))
+
+    def connect(self):
+        a = self.acc
+        ctx = ssl.create_default_context()
+        if a["security"] == "ssl":
+            m = imaplib.IMAP4_SSL(a["host"], a["port"], ssl_context=ctx, timeout=60)
+        else:
+            m = imaplib.IMAP4(a["host"], a["port"], timeout=60)
+            if a["security"] == "starttls":
+                m.starttls(ssl_context=ctx)
+        return m
+
+    def run(self):
+        backoff, reload = 5, False
+        while True:
+            try:
+                pw = self.password(reload)
+                if not pw:
+                    raise RuntimeError("no saved password in Thunderbird")
+                m = self.connect()
+                try:
+                    m.login(self.acc["user"], pw)
+                except imaplib.IMAP4.error:
+                    reload = True   # maybe changed in Thunderbird: read it again
+                    raise
+                reload = False
+                self.watch(m)
+            except Exception as e:
+                log(f"{self.name}: {e}; retrying in {backoff}s")
+                time.sleep(backoff)
+                backoff = min(backoff * 2, 600)
+            else:
+                backoff = 5
+
+    def watch(self, m):
+        typ, data = m.status("INBOX", "(UIDNEXT)")
+        uidnext = int(re.search(rb"UIDNEXT (\d+)", data[0]).group(1))
+        m.select("INBOX", readonly=True)
+        log(f"{self.name}: watching INBOX")
+        while True:
+            with m.idle(duration=IDLE_SECONDS) as idler:
+                changed = False
+                for resp, _ in idler:
+                    if resp == "EXISTS":
+                        changed = True
+                        break
+            if changed:
+                uidnext = self.announce(m, uidnext)
+            else:
+                m.noop()   # also catches a connection that died while idle
+
+    def announce(self, m, uidnext):
+        typ, data = m.uid("SEARCH", None, f"UID {uidnext}:*")
+        uids = [int(u) for u in (data[0] or b"").split() if int(u) >= uidnext]
+        for uid in uids:
+            typ, parts = m.uid("FETCH", str(uid), "(FLAGS BODY.PEEK[HEADER.FIELDS (FROM SUBJECT)])")
+            raw = next((p for p in parts if isinstance(p, tuple)), None)
+            if not raw or rb"\Seen" in raw[0]:
+                continue
+            msg = email.message_from_bytes(raw[1])
+            name, addr = email.utils.parseaddr(decode(msg.get("From")))
+            notify(name or addr or "New mail", decode(msg.get("Subject")) or "(no subject)",
+                   self.acc["user"])
+        return max(uids, default=uidnext - 1) + 1
+
+
+def main():
+    cmd = sys.argv[1] if len(sys.argv) > 1 else ""
+    profile = default_profile()
+    accounts = imap_accounts(profile)
+    if cmd == "accounts":
+        for a in accounts:
+            print(f'{a["user"]}@{a["host"]}:{a["port"]} ({a["security"]})')
+        return
+    if cmd:
+        sys.exit(__doc__)
+    if not accounts:
+        sys.exit("mail-notify: no IMAP accounts in the Thunderbird profile")
+    passwords = saved_passwords(profile)
+    for a in accounts:
+        Watcher(a, passwords).start()
+    threading.Event().wait()
+
+
+if __name__ == "__main__":
+    main()
