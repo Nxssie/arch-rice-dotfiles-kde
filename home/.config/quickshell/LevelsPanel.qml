@@ -62,7 +62,7 @@ Popover {
             candidates.push(hint, hint.toLowerCase());
         }
         for (const candidate of candidates) {
-            const path = Quickshell.iconPath(candidate, true);
+            const path = AppIcons.lookup(candidate);
             if (path && path.length > 0) return path;
         }
         return "";

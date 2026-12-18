@@ -486,7 +486,7 @@ Item {
                     const names = [entry ? entry.icon : "", toplevel ? toplevel.appId : ""];
                     for (const name of names) {
                         if (!name) continue;
-                        const path = Quickshell.iconPath(name, true);
+                        const path = AppIcons.lookup(name);
                         if (path && path.length > 0) return path;
                     }
                     return "";

@@ -367,7 +367,7 @@ Item {
                     id: entry
                     required property var modelData
                     required property int index
-                    readonly property string iconSource: Quickshell.iconPath(modelData.icon, true)
+                    readonly property string iconSource: AppIcons.lookup(modelData.icon)
                     width: ListView.view.width
                     height: 56
                     hoverEnabled: true

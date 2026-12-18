@@ -310,7 +310,7 @@ PanelWindow {
                         anchors.centerIn: parent
                         anchors.verticalCenterOffset: -2
                         implicitSize: dock.iconSize - 6
-                        source: Quickshell.iconPath(cell.entry ? cell.entry.icon : cell.modelData.key,
+                        source: AppIcons.lookup(cell.entry ? cell.entry.icon : cell.modelData.key,
                                                     "application-x-executable")
                         opacity: cell.running || mouse.containsMouse ? 1 : 0.8
                     }
@@ -506,7 +506,7 @@ PanelWindow {
                             x: 8
                             anchors.verticalCenter: parent.verticalCenter
                             implicitSize: 18
-                            source: Quickshell.iconPath(preview.entry ? preview.entry.icon : winRow.modelData.appId,
+                            source: AppIcons.lookup(preview.entry ? preview.entry.icon : winRow.modelData.appId,
                                                         "application-x-executable")
                             opacity: winRow.modelData.minimized ? 0.5 : 1
                         }
