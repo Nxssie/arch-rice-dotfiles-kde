@@ -15,7 +15,19 @@ function publish() {
         }));
     callDBus("org.rice.Windows", "/", "org.rice.Windows", "Update", JSON.stringify(list));
 }
+// Windows that ask to stay on top through a call Wayland has no protocol for
+// (GTK3 / Tauri set_always_on_top is a no-op there), so KWin never hears it.
+// Matched by class and title: limusic's card / reduced card mini player.
+const KEEP_ABOVE = [
+    { cls: /^limusic-app$/i, title: /Mini Player/i }
+];
+function keepAbove(w) {
+    if (KEEP_ABOVE.some(r => r.cls.test(w.resourceClass || "") && r.title.test(w.caption || "")))
+        w.keepAbove = true;
+}
 function watch(w) {
+    keepAbove(w);
+    w.captionChanged.connect(() => keepAbove(w));
     w.captionChanged.connect(publish);
     w.minimizedChanged.connect(publish);
     w.outputChanged.connect(publish);
