@@ -136,6 +136,24 @@ Singleton {
         Quickshell.execDetached([helper, elsewhere ? "show" : "activate", target.id]);
     }
 
+    // Every name an MPRIS player goes by, lower case. Chromium-based browsers
+    // add ".instance<pid>" to the bus name; the part before it names the app.
+    function playerIds(player) {
+        const bus = (player.dbusName || "").replace(/^org\.mpris\.MediaPlayer2\./, "");
+        return [player.desktopEntry, player.identity, bus, bus.replace(/\.instance\d+$/, "")]
+            .filter(Boolean).map(s => (s + "").toLowerCase());
+    }
+
+    // The MPRIS player behind a dock item, for the hover preview's media
+    // controls: the one playing if several match, else the first.
+    function playerFor(item) {
+        if (!item) return null;
+        const names = namesOf(entryFor(item.key), item.key)
+            .concat((item.windows || []).map(w => keyOf(w)));
+        const matches = Mpris.players.values.filter(p => playerIds(p).some(i => names.includes(i)));
+        return matches.find(p => p.isPlaying) || matches[0] || null;
+    }
+
     // An app that hides its window to the tray (limusic) is still running but
     // KWin lists no window for it. Relaunching only forwards to its single
     // instance, which never re-shows the hidden window; MPRIS Raise does.
@@ -146,9 +164,7 @@ Singleton {
         if (names.length === 0 || entryHasWindow(entry, key)) return false;
         for (const player of Mpris.players.values) {
             if (!player.canRaise) continue;
-            const ids = [player.desktopEntry, player.identity,
-                         (player.dbusName || "").replace(/^org\.mpris\.MediaPlayer2\./, "")]
-                .filter(Boolean).map(s => (s + "").toLowerCase());
+            const ids = playerIds(player);
             if (ids.some(i => names.includes(i))) {
                 player.raise();
                 return true;
@@ -250,7 +266,8 @@ Singleton {
         }
         function items(): string {
             return JSON.stringify(root.itemsFor("").map(i => ({
-                key: i.key, pinned: i.pinned, windows: i.windows.length, hidden: !!i.hidden })));
+                key: i.key, pinned: i.pinned, windows: i.windows.length, hidden: !!i.hidden,
+                player: (root.playerFor(i) || {}).identity || "" })));
         }
     }
 

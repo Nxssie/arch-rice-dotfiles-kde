@@ -97,6 +97,11 @@ PanelWindow {
         const r = cellRect(key);
         return Math.max(0, Math.min(dock.width - boxWidth, r.x + r.width / 2 - boxWidth / 2));
     }
+    // Worth a preview: windows to list, or a player to control (an app hidden
+    // to the tray that is still playing).
+    function hasPreview(item) {
+        return !!item && (item.windows.length > 0 || !!DockState.playerFor(item));
+    }
     function showAt(popup, key) {
         popup.key = key;
         popup.visible = true;
@@ -120,9 +125,12 @@ PanelWindow {
         property string key: ""
         readonly property var item: dock.itemByKey(key)
         readonly property var entry: item ? DockState.entryFor(item.key) : null
+        // Its MPRIS player, if any: media controls above the window list.
+        readonly property var player: DockState.playerFor(item)
         onVisibleChanged: if (!visible) { key = ""; hovered = false; }
-        // Gone when the app's last window closes.
-        onItemChanged: if (visible && (!item || item.windows.length === 0)) visible = false
+        // Gone when the app's last window closes and no player is left.
+        onItemChanged: if (visible && !dock.hasPreview(item)) visible = false
+        onPlayerChanged: if (visible && !dock.hasPreview(item)) visible = false
     }
     QtObject {
         id: menu
@@ -137,7 +145,7 @@ PanelWindow {
         interval: 350
         onTriggered: {
             const item = dock.itemByKey(dock.hoverKey);
-            if (!item || menu.visible || item.windows.length === 0) return;
+            if (menu.visible || !dock.hasPreview(item)) return;
             dock.showAt(preview, dock.hoverKey);
         }
     }
@@ -153,7 +161,7 @@ PanelWindow {
             const item = itemByKey(key);
             if (preview.visible && preview.key !== key) {
                 // Moving along the dock: swap at once instead of waiting again.
-                if (item && item.windows.length > 0) { showAt(preview, key); return; }
+                if (hasPreview(item)) { showAt(preview, key); return; }
                 preview.visible = false;
             }
             previewOpenTimer.restart();
@@ -438,7 +446,9 @@ PanelWindow {
 
         Rectangle {
             id: previewBox
-            width: 300
+            // Wider with media controls: cover + transport leave the title
+            // little room at 300.
+            width: preview.player ? 360 : 300
             x: dock.boxX(preview.key, width)
             y: parent.height - height - 6
             height: previewCol.implicitHeight + 12
@@ -462,6 +472,11 @@ PanelWindow {
                     font.family: Theme.fontSans
                     font.pixelSize: Theme.fontCaption
                     font.weight: Font.Medium
+                }
+
+                MediaControls {
+                    width: previewCol.width
+                    player: preview.player
                 }
 
                 Repeater {
