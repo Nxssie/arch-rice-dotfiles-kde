@@ -363,6 +363,10 @@ Item {
                                 const p = trayItem.mapToItem(null, 0, trayItem.height + 4);
                                 trayItem.modelData.display(trayItem.QsWindow.window, p.x, p.y);
                             }
+                        } else if (/thunderbird/i.test(trayItem.modelData.id)) {
+                            // Thunderbird's own Activate cannot raise its
+                            // window on Wayland (no activation token).
+                            panel.shellState.toggleMail();
                         } else {
                             trayItem.modelData.activate();
                         }
