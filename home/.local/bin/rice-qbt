@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+# qBittorrent for the dock, through its Web UI API (127.0.0.1 only).
+#
+#   rice-qbt status            one line of JSON: {"running":false} when the
+#                              process is not there; otherwise transfer speeds
+#                              and the unfinished torrents
+#   rice-qbt stop|start <hash|all>
+#
+# The password lives in KWallet (Secret Service): service=qbittorrent-webui
+# username=rice. The session cookie is kept in $XDG_RUNTIME_DIR (tmpfs, 0600)
+# and renewed when the API answers 403.
+set -u
+umask 077
+
+URL="${RICE_QBT_URL:-http://127.0.0.1:8080}"
+USER_NAME=rice
+JAR="${XDG_RUNTIME_DIR:-/tmp}/rice-qbt.cookie"
+
+login() {
+    local pw
+    pw=$(secret-tool lookup service qbittorrent-webui username "$USER_NAME") || return 1
+    [ -n "$pw" ] || return 1
+    # Success is a session cookie; the body ("Ok.") is gone in newer versions.
+    curl -s --max-time 3 -c "$JAR" -H "Referer: $URL" -o /dev/null \
+        --data-urlencode "username=$USER_NAME" --data-urlencode "password=$pw" \
+        "$URL/api/v2/auth/login" && grep -q SID "$JAR"
+}
+
+# api <path> [curl args...]: body on stdout; logs in again once on 403.
+api() {
+    local path=$1; shift
+    local out code
+    for attempt in 1 2; do
+        out=$(curl -s --max-time 3 -b "$JAR" -H "Referer: $URL" -w '\n%{http_code}' "$@" "$URL/api/v2/$path") || return 1
+        code=${out##*$'\n'}
+        if [ "$code" = 403 ] && [ $attempt = 1 ]; then login || return 1; continue; fi
+        [ "$code" = 200 ] || return 1
+        printf '%s' "${out%$'\n'*}"
+        return 0
+    done
+    return 1
+}
+
+running() { pgrep -x qbittorrent >/dev/null || pgrep -x qbittorrent-nox >/dev/null; }
+
+case "${1:-status}" in
+status)
+    if ! running; then echo '{"running":false}'; exit 0; fi
+    transfer=$(api transfer/info) && torrents=$(api torrents/info) || {
+        echo '{"running":true,"api":false}'; exit 0; }
+    jq -cn --argjson t "$transfer" --argjson list "$torrents" '
+        ($list | map(select(.progress < 1))) as $open
+        | {
+            running: true, api: true,
+            dl: $t.dl_info_speed, up: $t.up_info_speed,
+            # Downloaded share of everything still unfinished, by size.
+            progress: (if ($open | length) == 0 then null
+                       else ($open | map(.size * .progress) | add) / ([($open | map(.size) | add), 1] | max) end),
+            active: ($open | map(select(.state | test("^stopped|^error|^missing") | not)) | length),
+            torrents: ($open | sort_by(-.dlspeed, .eta) | .[:8] | map({
+                hash, name, progress, dlspeed, eta, state,
+                stopped: (.state | test("^stopped"))
+            }))
+        }'
+    ;;
+stop|start)
+    running || exit 1
+    api "torrents/$1" --data-urlencode "hashes=${2:-all}" >/dev/null
+    ;;
+*)
+    sed -n '2,10p' "$0" >&2; exit 2 ;;
+esac
