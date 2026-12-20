@@ -524,6 +524,7 @@ Scope {
         const vpnKinds = {};
         const activeNames = {};
         let nord = null;
+        let warp = null;
         let section = "";
 
         for (const line of payload.split("\n")) {
@@ -531,9 +532,17 @@ Scope {
             if (line.startsWith("#")) {
                 section = line.trim();
                 if (section === "#NORD") nord = {};
+                if (section === "#WARP") warp = {};
                 continue;
             }
             if (!line.trim()) continue;
+            if (section === "#WARP") {
+                // "Status update: Connected", then "Network: healthy" or
+                // "Reason: ..." depending on the state.
+                const match = line.match(/^\s*([A-Za-z ]+?):\s*(.*)$/);
+                if (match) warp[match[1].trim()] = match[2].trim();
+                continue;
+            }
             if (section === "#NORD") {
                 // The CLI prefixes its output with spinner frames and \r.
                 const match = line.replace(/^.*\r/, "").match(/^\s*([A-Za-z ]+?):\s*(.*)$/);
@@ -602,6 +611,14 @@ Scope {
                 "country": connected ? (nord["Country"] || "") : ""
             }].concat(vpnList);
         }
+        if (warp !== null) {
+            const status = warp["Status update"] || "";
+            vpnList = [{
+                "name": "Cloudflare WARP",
+                "kind": "warp",
+                "active": status === "Connected"
+            }].concat(vpnList);
+        }
         networkList = networks;
         networkBusy = false;
     }
@@ -651,10 +668,29 @@ Scope {
                          "Disconnecting from " + network.ssid);
     }
 
+    // Shell prefix that takes WARP down before NordVPN comes up.
+    readonly property string dropWarp:
+        "command -v warp-cli >/dev/null 2>&1 && warp-cli --accept-tos status 2>/dev/null " +
+        "| grep -q 'Status update: Connected' && warp-cli --accept-tos disconnect >/dev/null; "
+
     function toggleVpn(vpn) {
         if (vpn.kind === "nordvpn") {
-            runNetworkAction(["nordvpn", vpn.active ? "disconnect" : "connect"],
+            runNetworkAction(vpn.active ? ["nordvpn", "disconnect"]
+                                        : ["sh", "-c", dropWarp + "nordvpn connect"],
                              (vpn.active ? "Disconnecting " : "Connecting ") + vpn.name);
+            return;
+        }
+        if (vpn.kind === "warp") {
+            // A fresh install has no registration; create it on first use.
+            // NordVPN and WARP both claim the default route, so one at a time.
+            runNetworkAction(vpn.active ? ["warp-cli", "--accept-tos", "disconnect"]
+                : ["sh", "-c",
+                   "warp-cli --accept-tos registration show >/dev/null 2>&1 " +
+                   "|| warp-cli --accept-tos registration new || exit 1; " +
+                   "command -v nordvpn >/dev/null 2>&1 && nordvpn status 2>/dev/null " +
+                   "| grep -q 'Status: Connected' && nordvpn disconnect >/dev/null; " +
+                   "warp-cli --accept-tos connect"],
+                (vpn.active ? "Disconnecting " : "Connecting ") + vpn.name);
             return;
         }
         runNetworkAction(["nmcli", "connection", vpn.active ? "down" : "up", "id", vpn.name],
@@ -664,7 +700,7 @@ Scope {
     // An empty target means "let NordVPN pick the fastest server". Connecting
     // while already connected switches server without a disconnect first.
     function connectNord(target) {
-        const args = ["nordvpn", "connect"];
+        const args = ["sh", "-c", dropWarp + "exec nordvpn connect \"$@\"", "sh"];
         if (target) args.push(target);
         runNetworkAction(args, "Connecting NordVPN" + (target ? " to " + target.replace(/_/g, " ") : ""));
     }
@@ -898,7 +934,9 @@ Scope {
             "echo '#ACTIVE'; nmcli -t -f NAME connection show --active; " +
             // NordVPN runs its own daemon and tunnel outside NetworkManager,
             // so its state only exists in its own CLI.
-            "command -v nordvpn >/dev/null 2>&1 && { echo '#NORD'; nordvpn status 2>/dev/null; }"]
+            "command -v nordvpn >/dev/null 2>&1 && { echo '#NORD'; nordvpn status 2>/dev/null; }; " +
+            // Same for Cloudflare WARP (warp-svc).
+            "command -v warp-cli >/dev/null 2>&1 && { echo '#WARP'; warp-cli --accept-tos status 2>/dev/null; }"]
         stdout: StdioCollector { onStreamFinished: root.applyNetworkScan(text) }
     }
 
