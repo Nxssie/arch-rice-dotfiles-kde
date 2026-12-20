@@ -85,6 +85,9 @@ Item {
     readonly property alias systemAnchor: resourcesCluster
     readonly property alias localModelAnchor: localModelCluster
     readonly property alias containersAnchor: containersCluster
+    // qBittorrent's tray icon, set by its delegate; the tray row until then.
+    property Item torrentTrayItem: null
+    readonly property Item torrentsAnchor: torrentTrayItem || trayRow
     readonly property alias batteryAnchor: batteryCluster
     readonly property alias networkAnchor: networkModule
     readonly property alias levelsAnchor: levelsCluster
@@ -363,6 +366,8 @@ Item {
                                 const p = trayItem.mapToItem(null, 0, trayItem.height + 4);
                                 trayItem.modelData.display(trayItem.QsWindow.window, p.x, p.y);
                             }
+                        } else if (trayItem.torrent) {
+                            panel.shell.fromScreen(panel.screenName).toggleTorrents();
                         } else if (/thunderbird/i.test(trayItem.modelData.id)) {
                             // Thunderbird's own Activate cannot raise its
                             // window on Wayland (no activation token).
@@ -377,6 +382,21 @@ Item {
                         source: trayItem.modelData.icon
                         opacity: trayItem.containsMouse ? 1 : 0.75
                         Behavior on opacity { NumberAnimation { duration: Theme.motionMicro } }
+                    }
+
+                    // qBittorrent: progress ring round the icon; a click
+                    // opens its panel (TorrentsPanel) instead of the window.
+                    readonly property bool torrent: Torrents.reachable
+                        && /qbittorrent/i.test(trayItem.modelData.id + " " + trayItem.modelData.title)
+                    onTorrentChanged: if (torrent) panel.torrentTrayItem = trayItem
+                    Component.onCompleted: if (torrent) panel.torrentTrayItem = trayItem
+                    Ring {
+                        visible: trayItem.torrent && Torrents.downloading
+                        anchors.centerIn: parent
+                        width: 24; height: 24
+                        radius: 11
+                        thickness: 2
+                        value: (Torrents.progress || 0) * 100
                     }
                 }
             }

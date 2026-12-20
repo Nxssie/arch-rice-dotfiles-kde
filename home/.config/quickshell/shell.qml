@@ -31,6 +31,7 @@ Scope {
     property bool aiOpen: false
     property bool localModelOpen: false
     property bool containersOpen: false
+    property bool torrentsOpen: false
     property bool batteryOpen: false
     property bool settingsOpen: false
     // One-shot: the Audio panel opens with its earbuds drawer unfolded.
@@ -139,12 +140,12 @@ Scope {
     // panel was added and clicks stopped reaching it.
     readonly property var panelFlags: [
         "launcherOpen", "emojiOpen", "notificationsOpen", "sessionOpen", "shortcutsOpen", "calendarOpen",
-        "networkOpen", "systemOpen", "levelsOpen", "aiOpen", "localModelOpen", "containersOpen", "batteryOpen", "settingsOpen", "themeCarouselOpen"
+        "networkOpen", "systemOpen", "levelsOpen", "aiOpen", "localModelOpen", "containersOpen", "torrentsOpen", "batteryOpen", "settingsOpen", "themeCarouselOpen"
     ]
 
     readonly property bool anyPanelOpen: launcherOpen || emojiOpen || notificationsOpen
         || sessionOpen || shortcutsOpen || calendarOpen || networkOpen || systemOpen
-        || levelsOpen || aiOpen || localModelOpen || containersOpen || batteryOpen || settingsOpen || themeCarouselOpen
+        || levelsOpen || aiOpen || localModelOpen || containersOpen || torrentsOpen || batteryOpen || settingsOpen || themeCarouselOpen
 
     function closePanels() {
         for (const flag of panelFlags) root[flag] = false;
@@ -206,6 +207,7 @@ Scope {
     function toggleAi() { show("aiOpen"); }
     function toggleLocalModel() { show("localModelOpen"); }
     function toggleContainers() { show("containersOpen"); }
+    function toggleTorrents() { show("torrentsOpen"); }
     function toggleBattery() { show("batteryOpen"); }
     function toggleSettings() { show("settingsOpen"); }
     function showEarbuds() {
@@ -253,6 +255,7 @@ Scope {
         }
         function localModel(): void { root.toggleLocalModel(); }
         function containers(): void { root.toggleContainers(); }
+        function torrents(): void { root.toggleTorrents(); }
         function batteries(): void { root.toggleBattery(); }
         function themePicker(): void { root.toggleThemePicker(); }
         function notifications(): void { root.toggleNotifications(); }

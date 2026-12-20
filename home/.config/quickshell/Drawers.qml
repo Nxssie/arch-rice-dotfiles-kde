@@ -220,6 +220,14 @@ PanelWindow {
         presenting: drawer.isPanelScreen
         anchorItem: bar.localModelAnchor
     }
+    TorrentsPanel {
+        shellState: drawer.shellState
+        shell: drawer.shell
+        host: drawer
+        border: drawer.border
+        presenting: drawer.isPanelScreen
+        anchorItem: bar.torrentsAnchor
+    }
     ContainersPanel {
         shellState: drawer.shellState
         shell: drawer.shell
