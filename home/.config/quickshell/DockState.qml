@@ -273,6 +273,10 @@ Singleton {
                 || { key: key, pinned: false, windows: [] };
             root.activate(item, "");
         }
+        // The raw window list from KWin, for debugging what the dock sees.
+        function windows(): string {
+            return JSON.stringify(root.windows);
+        }
         function items(): string {
             return JSON.stringify(root.itemsFor("").map(i => ({
                 key: i.key, pinned: i.pinned, windows: i.windows.length, hidden: !!i.hidden,
