@@ -996,7 +996,7 @@ Scope {
         stdout: StdioCollector {
             onStreamFinished: {
                 const state = text.trim();
-                if (state.length > 0) root.connectivity = state;
+                if (state.length > 0) root.nmConnectivity = state;
             }
         }
     }
@@ -1231,16 +1231,43 @@ Scope {
 
     // NetworkManager's own Internet check (NCSI-style: it fetches
     // ping.archlinux.org/nm-check.txt every 60 s and on every network change).
-    // Reading the result is a local query and
-    // sends nothing out. full | limited | portal | none | unknown.
-    property string connectivity: "unknown"
+    // Reading the result is a local query. full | limited | portal | none |
+    // unknown.
+    // NetworkManager runs its check bound to the physical device. With
+    // NordVPN up, its firewall drops anything that leaves outside the tunnel,
+    // so NM reports "limited" while the Internet works through the VPN. When
+    // NM says limited/none, fetch the same URL ourselves (routed normally,
+    // tunnel included) and trust that instead; re-asked at most once a minute.
+    property string nmConnectivity: "unknown"
+    property bool probeOnline: false
+    property double probeAt: 0
+    readonly property string connectivity:
+        (nmConnectivity === "limited" || nmConnectivity === "none") && probeOnline ? "full" : nmConnectivity
+    onNmConnectivityChanged: {
+        if (nmConnectivity === "limited" || nmConnectivity === "none") probeConnectivity(true);
+        else probeOnline = false;
+    }
+    function probeConnectivity(force) {
+        if (connectivityProbe.running) return;
+        if (!force && Date.now() - probeAt < 60000) return;
+        probeAt = Date.now();
+        connectivityProbe.running = true;
+    }
+    Process {
+        id: connectivityProbe
+        command: ["curl", "-s", "-m", "5", "-o", "/dev/null", "-w", "%{http_code}",
+                  "http://ping.archlinux.org/nm-check.txt"]
+        stdout: StdioCollector { onStreamFinished: root.probeOnline = text.trim() === "200" }
+    }
     Process {
         id: connectivityProcess
         command: ["nmcli", "-t", "networking", "connectivity"]
         stdout: StdioCollector {
             onStreamFinished: {
                 const state = text.trim();
-                root.connectivity = state.length > 0 ? state : "unknown";
+                root.nmConnectivity = state.length > 0 ? state : "unknown";
+                if (root.nmConnectivity === "limited" || root.nmConnectivity === "none")
+                    root.probeConnectivity(false);
             }
         }
     }
