@@ -100,7 +100,8 @@ PanelWindow {
     // Worth a preview: windows to list, or a player to control (an app hidden
     // to the tray that is still playing).
     function hasPreview(item) {
-        return !!item && (item.windows.length > 0 || !!DockState.playerFor(item));
+        return !!item && (item.windows.length > 0 || !!DockState.playerFor(item)
+            || (Torrents.reachable && DockState.isTorrent(item)));
     }
     function showAt(popup, key) {
         popup.key = key;
@@ -127,6 +128,8 @@ PanelWindow {
         readonly property var entry: item ? DockState.entryFor(item.key) : null
         // Its MPRIS player, if any: media controls above the window list.
         readonly property var player: DockState.playerFor(item)
+        // qBittorrent: its transfers above the window list.
+        readonly property bool torrents: Torrents.reachable && DockState.isTorrent(item)
         onVisibleChanged: if (!visible) { key = ""; hovered = false; }
         // Gone when the app's last window closes and no player is left.
         onItemChanged: if (visible && !dock.hasPreview(item)) visible = false
@@ -315,6 +318,16 @@ PanelWindow {
                         opacity: cell.running || mouse.containsMouse ? 1 : 0.8
                     }
 
+                    // qBittorrent: how much of what is still downloading is done.
+                    Ring {
+                        visible: Torrents.downloading && DockState.isTorrent(cell.modelData)
+                        anchors.fill: parent
+                        anchors.margins: 1
+                        radius: width / 2 - thickness / 2
+                        thickness: 2.5
+                        value: (Torrents.progress || 0) * 100
+                    }
+
                     // One dot per window (max 3), accent when focused.
                     Row {
                         anchors.horizontalCenter: parent.horizontalCenter
@@ -448,7 +461,7 @@ PanelWindow {
             id: previewBox
             // Wider with media controls: cover + transport leave the title
             // little room at 300.
-            width: preview.player ? 360 : 300
+            width: preview.player || preview.torrents ? 360 : 300
             x: dock.boxX(preview.key, width)
             y: parent.height - height - 6
             height: previewCol.implicitHeight + 12
@@ -477,6 +490,11 @@ PanelWindow {
                 MediaControls {
                     width: previewCol.width
                     player: preview.player
+                }
+
+                TorrentList {
+                    width: previewCol.width
+                    visible: preview.torrents
                 }
 
                 Repeater {

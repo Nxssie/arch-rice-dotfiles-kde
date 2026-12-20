@@ -92,7 +92,16 @@ Singleton {
             if (existing) existing.hidden = true;
             else items.push({ key: entry.id, pinned: false, windows: [], hidden: true });
         }
+        // qBittorrent closed to the tray is not listed: its tray icon carries
+        // the ring and the panel (TorrentsPanel). With a window it is a
+        // normal dock app, ring and transfers in the preview included.
         return items;
+    }
+
+    function isTorrent(item) {
+        if (!item) return false;
+        return Torrents.matches(namesOf(entryFor(item.key), item.key)
+            .concat((item.windows || []).map(w => keyOf(w))));
     }
 
     function playerEntry(player) {
