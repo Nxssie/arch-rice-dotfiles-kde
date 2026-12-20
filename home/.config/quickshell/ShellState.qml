@@ -689,7 +689,14 @@ Scope {
                    "|| warp-cli --accept-tos registration new || exit 1; " +
                    "command -v nordvpn >/dev/null 2>&1 && nordvpn status 2>/dev/null " +
                    "| grep -q 'Status: Connected' && nordvpn disconnect >/dev/null; " +
-                   "warp-cli --accept-tos connect"],
+                   "warp-cli --accept-tos connect || exit 1; " +
+                   // connect returns at once while the tunnel is still
+                   // "Connecting"; wait for it so the refresh shows it on.
+                   "for i in $(seq 30); do " +
+                       "warp-cli --accept-tos status | grep -q 'Status update: Connected' && exit 0; " +
+                       "sleep 0.5; " +
+                   "done; " +
+                   "warp-cli --accept-tos status | tail -1; exit 1"],
                 (vpn.active ? "Disconnecting " : "Connecting ") + vpn.name);
             return;
         }
@@ -977,6 +984,20 @@ Scope {
             }
             root.refreshMetrics();
             root.refreshNetworks();
+            connectivityRecheck.running = true;
+        }
+    }
+
+    // A route change (VPN up or down, new network) can leave NetworkManager's
+    // last check at "limited" for a while; ask it to check again right away.
+    Process {
+        id: connectivityRecheck
+        command: ["sh", "-c", "sleep 1; nmcli -t networking connectivity check"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const state = text.trim();
+                if (state.length > 0) root.connectivity = state;
+            }
         }
     }
 
