@@ -492,7 +492,9 @@ Item {
                     return "";
                 }
                 readonly property string title: {
-                    let text = toplevel ? (toplevel.title || "") : "";
+                    // Titles can carry a whole post, newlines included: fold
+                    // them onto one line so the elide below can trim it.
+                    let text = toplevel ? (toplevel.title || "").replace(/\s+/g, " ").trim() : "";
                     const words = appName.split(" ")[0];
                     for (const sep of [" - ", " — ", " – "]) {
                         const cut = text.lastIndexOf(sep);
@@ -529,6 +531,9 @@ Item {
                     width: Math.min(implicitWidth, 300)
                     text: focusedWindow.title
                     color: Theme.textDim
+                    textFormat: Text.PlainText
+                    wrapMode: Text.NoWrap
+                    maximumLineCount: 1
                     elide: Text.ElideRight
                     font.family: Theme.fontSans; font.pixelSize: Theme.fontLabel
                 }
