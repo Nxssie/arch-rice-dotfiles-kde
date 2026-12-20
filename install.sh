@@ -91,6 +91,12 @@ if [ -d "$HOME/.thunderbird" ]; then
     systemctl --user enable mail-notify.service >/dev/null 2>&1 ||
         echo "warning: could not enable mail-notify (systemctl --user status mail-notify)"
 fi
+# Cloudflare WARP's tray app: its package enables it for every user
+# (systemctl --global) and it is D-Bus activatable, so only a mask keeps it
+# away. The network panel drives warp-cli instead. Masking works before the
+# package is installed too.
+systemctl --user mask --now warp-taskbar.service >/dev/null 2>&1 ||
+    echo "warning: could not mask warp-taskbar.service"
 echo "Installed. Backups (if any): $BK"
 echo "New global shortcut? ~/.local/bin/rice-shortcuts bind <file>.desktop Meta+X"
 echo "Do NOT restart app-rice\\x2dquickshell@autostart.service (kills apps in its cgroup)."
