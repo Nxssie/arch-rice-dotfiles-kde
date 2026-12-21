@@ -195,12 +195,13 @@ Singleton {
 
     // ---- Decorative art per theme (launcher band, settings coin) ----------
     readonly property var artByTheme: ({
-        "RedDark": "/home/nxssie/Pictures/wallpapers/red/art.webp",
-        "BlueDark": "/home/nxssie/Pictures/wallpapers/blue/art.webp",
-        "ForestGreen": "/home/nxssie/Pictures/wallpapers/green/art.webp",
-        "SunsetWarm": "/home/nxssie/Pictures/wallpapers/neutral/art.webp",
         "Catppuccin": "/home/nxssie/Pictures/wallpapers/catppuccin/art.webp",
-        "CyberPunk": "/home/nxssie/Pictures/wallpapers/cyberpunk/art.webp",
+        "Everforest": "/home/nxssie/Pictures/wallpapers/everforest/art.webp",
+        "Gruvbox": "/home/nxssie/Pictures/wallpapers/gruvbox/art.webp",
+        "Kanagawa": "/home/nxssie/Pictures/wallpapers/kanagawa/art.webp",
+        "Nord": "/home/nxssie/Pictures/wallpapers/nord/art.webp",
+        "RosePine": "/home/nxssie/Pictures/wallpapers/rosepine/art.webp",
+        "TokyoNight": "/home/nxssie/Pictures/wallpapers/tokyonight/art.webp",
         "YoRHa": "/home/nxssie/Pictures/wallpapers/yorha/art.webp"
     })
     readonly property url art: artByTheme[name] ? "file://" + artByTheme[name] : ""
@@ -333,7 +334,7 @@ Singleton {
         running: false
         command: ["sh", "-c",
             "p=$(readlink -f \"$HOME/.config/theme-switcher/current/kitty.conf\" 2>/dev/null); " +
-            "[ -f \"$p\" ] || p=\"" + root.themeRoot + "/RedDark/kitty.conf\"; " +
+            "[ -f \"$p\" ] || p=\"" + root.themeRoot + "/Catppuccin/kitty.conf\"; " +
             "d=$(dirname \"$p\"); " +
             "echo \"HYPERION_THEME=$(basename \"$d\")\"; cat \"$p\"; " +
             "{ [ -f \"$d/palette.conf\" ] && sed 's/^/PALETTE /' \"$d/palette.conf\"; } || true"]

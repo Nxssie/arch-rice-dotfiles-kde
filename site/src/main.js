@@ -3,11 +3,12 @@
 // from these in style.css, the way Theme.qml does it on the desktop.
 const THEMES = [
   { name: "Catppuccin", base: "#1e1e2e", text: "#cdd6f4", accent: "#cba6f7", deep: "#9e81c0" },
-  { name: "BlueDark", base: "#1b1b2d", text: "#c8d5f5", accent: "#6699dd", deep: "#4f77ac" },
-  { name: "CyberPunk", base: "#0d0a15", text: "#cc88ff", accent: "#aa66ff", deep: "#844fc6" },
-  { name: "ForestGreen", base: "#1a2a1a", text: "#a8cc8c", accent: "#77aa66", deep: "#5c844f" },
-  { name: "RedDark", base: "#2d1b1b", text: "#e5b8b8", accent: "#dd6666", deep: "#ac4f4f" },
-  { name: "SunsetWarm", base: "#2c1810", text: "#ffeaa7", accent: "#ff8c42", deep: "#c66d33" },
+  { name: "Everforest", base: "#2d353b", text: "#d3c6aa", accent: "#a7c080", deep: "#829664" },
+  { name: "Gruvbox", base: "#282828", text: "#ebdbb2", accent: "#fe8019", deep: "#c66414" },
+  { name: "Kanagawa", base: "#1f1f28", text: "#dcd7ba", accent: "#e6c384", deep: "#b39867" },
+  { name: "Nord", base: "#2e3440", text: "#d8dee9", accent: "#88c0d0", deep: "#6a96a2" },
+  { name: "RosePine", base: "#191724", text: "#e0def4", accent: "#ebbcba", deep: "#b79391" },
+  { name: "TokyoNight", base: "#1a1b26", text: "#c0caf5", accent: "#7aa2f7", deep: "#5f7ec1" },
   { name: "YoRHa", base: "#DCD8C0", text: "#454138", accent: "#D35C31", deep: "#A54826", light: true },
 ];
 

@@ -81,7 +81,7 @@ echo "==> Wiring SDDM greeter to theme-switcher (user: $INVOKER)"
 if [ ! -f "$LIVE_DIR/theme.conf" ]; then
     CURRENT=$(as_user sh -c 'p=$(readlink -f "$HOME/.config/theme-switcher/current/kitty.conf" 2>/dev/null) &&
                               [ -f "$p" ] && basename "$(dirname "$p")"' || true)
-    CURRENT=${CURRENT:-RedDark}
+    CURRENT=${CURRENT:-Catppuccin}
     echo "==> Generating initial live SDDM config for '$CURRENT'"
     as_user "$TS_DIR/sddm-lib.sh" live "$CURRENT"
 fi
