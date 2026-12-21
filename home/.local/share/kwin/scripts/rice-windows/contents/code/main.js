@@ -34,8 +34,22 @@ function watch(w) {
     w.fullScreenChanged.connect(publish);
     w.outputChanged.connect(publish);
 }
+// The monitor under the cursor, sent only when it changes: where keyboard
+// shortcuts open the shell's panels (KWin's own "active screen").
+let cursorScreen = "";
+function publishScreen() {
+    const output = workspace.screenAt(workspace.cursorPos);
+    const name = output ? output.name : "";
+    if (name === cursorScreen) return;
+    cursorScreen = name;
+    callDBus("org.rice.Windows", "/", "org.rice.Windows", "Screen", name);
+}
+workspace.cursorPosChanged.connect(publishScreen);
+workspace.screensChanged.connect(() => { cursorScreen = ""; publishScreen(); });
+
 workspace.windowList().forEach(watch);
 workspace.windowAdded.connect(w => { watch(w); publish(); });
 workspace.windowRemoved.connect(publish);
 workspace.windowActivated.connect(publish);
 publish();
+publishScreen();

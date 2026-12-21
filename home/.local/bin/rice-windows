@@ -2,7 +2,9 @@
 """Bridge between KWin and the Quickshell dock.
 
   rice-windows bridge         own org.rice.Windows; print each window list
-                              (JSON, one per line) that the KWin script sends
+                              (JSON array, one per line) that the KWin script
+                              sends, and {"cursorScreen": name} whenever the
+                              pointer moves to another monitor
   rice-windows activate <id>  focus that window, or minimise it if focused
   rice-windows show <id>      focus that window (never minimise)
   rice-windows close <id>     close that window
@@ -11,6 +13,7 @@
                               that output (e.g. DP-1) and focus it
   rice-windows publish        ask KWin to resend the list now
 """
+import json
 import os
 import warnings
 warnings.filterwarnings("ignore")
@@ -21,6 +24,7 @@ from gi.repository import Gio, GLib
 
 XML = """<node><interface name="org.rice.Windows">
 <method name="Update"><arg type="s" direction="in"/></method>
+<method name="Screen"><arg type="s" direction="in"/></method>
 </interface></node>"""
 
 PUBLISH_JS = """
@@ -30,6 +34,8 @@ const list = workspace.windowList().filter(w => w.normalWindow && !w.skipTaskbar
     title: w.caption || "", active: w === active, minimized: w.minimized,
     output: w.output ? w.output.name : ""}));
 callDBus("org.rice.Windows", "/", "org.rice.Windows", "Update", JSON.stringify(list));
+const here = workspace.screenAt(workspace.cursorPos);
+callDBus("org.rice.Windows", "/", "org.rice.Windows", "Screen", here ? here.name : "");
 """
 
 
@@ -68,6 +74,9 @@ def bridge():
     def call(conn, sender, path, iface, method, params, invocation):
         if method == "Update":
             sys.stdout.write(params.unpack()[0].replace("\n", " ") + "\n")
+            sys.stdout.flush()
+        elif method == "Screen":
+            sys.stdout.write(json.dumps({"cursorScreen": params.unpack()[0]}) + "\n")
             sys.stdout.flush()
         invocation.return_value(None)
 

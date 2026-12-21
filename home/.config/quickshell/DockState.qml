@@ -21,6 +21,9 @@ Singleton {
     property var pinned: []
     // Order of running unpinned apps the user dragged into place (this session).
     property var unpinnedOrder: []
+    // Monitor under the pointer, from the KWin script ("" until it reports):
+    // where keyboard shortcuts open the shell's panels.
+    property string cursorScreen: ""
     // Output of the focused window (KWin gives no focused-monitor API to clients).
     readonly property string activeOutput: {
         const w = windows.find(win => win.active);
@@ -277,6 +280,10 @@ Singleton {
         function windows(): string {
             return JSON.stringify(root.windows);
         }
+        // Monitor under the pointer, as the KWin script last reported it.
+        function cursorScreen(): string {
+            return root.cursorScreen;
+        }
         function items(): string {
             return JSON.stringify(root.itemsFor("").map(i => ({
                 key: i.key, pinned: i.pinned, windows: i.windows.length, hidden: !!i.hidden,
@@ -334,9 +341,14 @@ Singleton {
         id: bridge
         running: true
         command: [root.helper, "bridge"]
+        // A window list (array), or {"cursorScreen": name} when the pointer
+        // moves to another monitor.
         stdout: SplitParser {
             onRead: data => {
-                try { root.windows = JSON.parse(data); } catch (e) {}
+                let parsed;
+                try { parsed = JSON.parse(data); } catch (e) { return; }
+                if (Array.isArray(parsed)) root.windows = parsed;
+                else if (parsed && typeof parsed.cursorScreen === "string") root.cursorScreen = parsed.cursorScreen;
             }
         }
         onExited: bridgeRestart.start()

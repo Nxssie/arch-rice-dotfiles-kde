@@ -106,8 +106,9 @@ Scope {
     readonly property real historyRetentionMs: 90 * 24 * 60 * 60 * 1000
 
     readonly property var focusedScreen: {
-        // KDE: no focused-monitor API; use the screen of the active window.
-        const name = DockState.activeOutput;
+        // KDE: the monitor under the pointer (rice-windows KWin script), else
+        // the screen of the active window.
+        const name = DockState.cursorScreen || DockState.activeOutput;
         const screens = Quickshell.screens;
         if (screens.length === 0) return null;
         return screens.find(candidate => candidate.name === name)
@@ -157,7 +158,14 @@ Scope {
     // KDE: KWin gives no focused-monitor signal, so a click on a bar names
     // its own screen here first; keyboard shortcuts fall back to focus.
     property string pointerScreen: ""
-    function fromScreen(name) { pointerScreen = name || ""; return root; }
+    // Only for the call chained right after it: a click that closed a panel
+    // (no claim made) used to leave it set, and the next keyboard shortcut
+    // opened on that bar's screen instead of the focused one.
+    function fromScreen(name) {
+        pointerScreen = name || "";
+        Qt.callLater(() => root.pointerScreen = "");
+        return root;
+    }
 
     function claimScreen() {
         if (pointerScreen.length > 0) {

@@ -26,8 +26,8 @@ PanelWindow {
     // the cursor across monitors costs nothing. Falls back to true when the
     // focused monitor is unknown so a missing signal cannot silence it.
     readonly property bool isFocusedScreen: {
-        // KDE: no focused-monitor API; use the screen of the active window.
-        const name = DockState.activeOutput;
+        // KDE: the monitor under the pointer, else the active window's.
+        const name = DockState.cursorScreen || DockState.activeOutput;
         if (!name) return true;
         return screen.name === name;
     }
