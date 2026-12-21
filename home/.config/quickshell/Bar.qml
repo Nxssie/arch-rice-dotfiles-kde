@@ -376,12 +376,28 @@ Item {
                             trayItem.modelData.activate();
                         }
                     }
-                    IconImage {
+                    // Symbolic icons (fcitx5's input-keyboard, from Breeze)
+                    // are recoloured with the Qt palette when rasterised. The
+                    // palette follows the KDE colour scheme live, but a cached
+                    // pixmap keeps the old colour, so after a light/dark switch
+                    // the icon is reloaded, uncached, once the palette landed.
+                    Loader {
+                        id: trayIcon
                         anchors.centerIn: parent
-                        implicitSize: 16
-                        source: trayItem.modelData.icon
-                        opacity: trayItem.containsMouse ? 1 : 0.75
-                        Behavior on opacity { NumberAnimation { duration: Theme.motionMicro } }
+                        sourceComponent: IconImage {
+                            implicitSize: 16
+                            backer.cache: false
+                            source: trayItem.modelData.icon
+                            opacity: trayItem.containsMouse ? 1 : 0.75
+                            Behavior on opacity { NumberAnimation { duration: Theme.motionMicro } }
+                        }
+                        readonly property bool light: Theme.isLight
+                        onLightChanged: trayIconRefresh.restart()
+                        Timer {
+                            id: trayIconRefresh
+                            interval: 600
+                            onTriggered: { trayIcon.active = false; trayIcon.active = true; }
+                        }
                     }
 
                     // qBittorrent: progress ring round the icon; a click
