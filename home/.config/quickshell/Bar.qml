@@ -818,7 +818,7 @@ Item {
                                     id: meter
                                     required property int modelData
                                     width: 4; height: 16; radius: 2
-                                    color: Theme.alpha(Theme.text, 0.13)
+                                    color: Theme.alpha(Theme.text, Theme.isLight ? 0.2 : 0.13)
                                     Rectangle {
                                         anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
                                         height: Math.max(2, parent.height * Math.min(100, meter.modelData) / 100)

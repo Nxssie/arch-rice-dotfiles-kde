@@ -107,8 +107,10 @@ Singleton {
     // One step down from full text: body copy that has to stay readable at a
     // glance without competing with the title above it.
     readonly property color textSoft: mix(text, surface, 0.16)
-    readonly property color textDim: isLight ? mix(text, surface, 0.35) : mix(text, surface, 0.32)
-    readonly property color textFaint: mix(text, surface, 0.50)
+    // Light themes mix less: the same ratio on a near-white surface left faint
+    // glyphs (local model, docker at 0) and meter tracks barely visible.
+    readonly property color textDim: isLight ? mix(text, surface, 0.26) : mix(text, surface, 0.32)
+    readonly property color textFaint: isLight ? mix(text, surface, 0.38) : mix(text, surface, 0.50)
 
     // ---- Accent and status ----------------------------------------------
     readonly property color accent: seedAccent

@@ -55,6 +55,25 @@ else
     echo "  ✗ No wallpaper or plasma-apply-wallpaperimage missing"
 fi
 
+# Icon theme follows the theme's brightness: WhiteSur-dark draws light
+# symbolic icons, which vanish on a light theme's bar (tray icons above all).
+BG=$(awk '$1 == "background" { print $2; exit }' "$THEME_DIR/kitty.conf" 2>/dev/null)
+if [ -n "$BG" ] && [ -x /usr/lib/plasma-changeicons ]; then
+    ICONS=WhiteSur-dark
+    # Same luma and 0.5 cut-off as Theme.qml's isLight.
+    HEX=${BG#\#}
+    R=$(printf '%d' "0x$(printf '%s' "$HEX" | cut -c1-2)")
+    G=$(printf '%d' "0x$(printf '%s' "$HEX" | cut -c3-4)")
+    B=$(printf '%d' "0x$(printf '%s' "$HEX" | cut -c5-6)")
+    if [ $((299 * R + 587 * G + 114 * B)) -gt 127500 ]; then
+        ICONS=WhiteSur-light
+    fi
+    if [ "$(kreadconfig6 --group Icons --key Theme 2>/dev/null)" != "$ICONS" ] \
+        && { [ -d "/usr/share/icons/$ICONS" ] || [ -d "$HOME/.local/share/icons/$ICONS" ]; }; then
+        /usr/lib/plasma-changeicons "$ICONS" >/dev/null 2>&1 && echo "  ✓ Icon theme: $ICONS" || echo "  ✗ plasma-changeicons failed, continuing"
+    fi
+fi
+
 # Colour sources read by the shell and the *-theme-sync scripts
 echo "Linking theme colours..."
 safe_link "$THEME_DIR/kitty.conf" "$CUR/kitty.conf" || true
