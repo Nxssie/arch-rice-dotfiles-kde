@@ -30,7 +30,12 @@ sddm_wallpaper() {
     _d=$(sddm_theme_dir "$1")
     for _ext in png jpg jpeg; do
         if [ -f "$_d/wallpaper.$_ext" ]; then
-            readlink -f "$_d/wallpaper.$_ext" 2>/dev/null || true
+            # One hop only: ~/Pictures/wallpapers/* are themselves links into
+            # the repo, and following them makes the generated path depend on
+            # where the checkout lives (dirtying git on every switch).
+            _w=$(readlink "$_d/wallpaper.$_ext" 2>/dev/null) || _w="$_d/wallpaper.$_ext"
+            case "$_w" in /*) ;; *) _w="$_d/$_w" ;; esac
+            printf '%s\n' "$_w"
             return 0
         fi
     done
