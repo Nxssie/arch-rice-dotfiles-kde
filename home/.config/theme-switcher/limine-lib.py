@@ -99,8 +99,8 @@ def globals_block(theme: str, wallpaper_hash: str) -> List[str]:
         f"interface_branding_colour: {hx(tok['accent'])}",
         f"interface_help_colour: {hx(tok['text_dim'])}",
         f"interface_help_colour_bright: {hx(tok['accent'])}",
-        # Twice the 8x16 font; Limine only scales by whole numbers.
-        "term_font_scale: 2x2",
+        # The 8x16 font at its own size; Limine only scales by whole numbers.
+        "term_font_scale: 1x1",
         f"term_palette: {normal}",
         f"term_palette_bright: {bright}",
         # TT is transparency: ff leaves no panel, the wallpaper is already
