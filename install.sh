@@ -66,6 +66,7 @@ for d in "${DIRS[@]}"; do link "$d"; done
 
 prune=()
 for d in "${DIRS[@]}"; do prune+=(-path "./$d" -prune -o); done
+prune+=(-name __pycache__ -prune -o)  # bytecode Python drops next to the scripts
 (cd "$H" && find . "${prune[@]}" \( -type f -o -type l \) -print) | sed 's#^\./##' | sort |
 while read -r f; do link "$f"; done
 
