@@ -60,6 +60,7 @@ fi
 BG=$(awk '$1 == "background" { print $2; exit }' "$THEME_DIR/kitty.conf" 2>/dev/null)
 if [ -n "$BG" ] && [ -x /usr/lib/plasma-changeicons ]; then
     ICONS=WhiteSur-dark
+    SCHEME=WhiteSurDark
     # Same luma and 0.5 cut-off as Theme.qml's isLight.
     HEX=${BG#\#}
     R=$(printf '%d' "0x$(printf '%s' "$HEX" | cut -c1-2)")
@@ -67,6 +68,12 @@ if [ -n "$BG" ] && [ -x /usr/lib/plasma-changeicons ]; then
     B=$(printf '%d' "0x$(printf '%s' "$HEX" | cut -c5-6)")
     if [ $((299 * R + 587 * G + 114 * B)) -gt 127500 ]; then
         ICONS=WhiteSur-light
+        SCHEME=WhiteSur
+    fi
+    # KDE apps (Dolphin, System Settings...) follow too, so windows match the bar.
+    if command -v plasma-apply-colorscheme >/dev/null 2>&1 \
+        && [ "$(kreadconfig6 --group General --key ColorScheme 2>/dev/null)" != "$SCHEME" ]; then
+        plasma-apply-colorscheme "$SCHEME" >/dev/null 2>&1 && echo "  ✓ Colour scheme: $SCHEME" || echo "  ✗ plasma-apply-colorscheme failed, continuing"
     fi
     if [ "$(kreadconfig6 --group Icons --key Theme 2>/dev/null)" != "$ICONS" ] \
         && { [ -d "/usr/share/icons/$ICONS" ] || [ -d "$HOME/.local/share/icons/$ICONS" ]; }; then
