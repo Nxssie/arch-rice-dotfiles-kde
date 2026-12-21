@@ -67,6 +67,10 @@ Item {
 
     onEffectiveOpenChanged: {
         if (!effectiveOpen) return;
+        // Rescan too: themes added or removed since startup would otherwise
+        // only show up after a shell restart. Unchanged lists are ignored
+        // below, so the delegates are not rebuilt on every open.
+        themeList.running = true;
         Qt.callLater(() => {
             keys.forceActiveFocus();
             // Start on what is already applied, so the carousel opens on the
@@ -82,6 +86,7 @@ Item {
         stdout: StdioCollector {
             onStreamFinished: {
                 const names = text.trim().split("\n").filter(line => line.length > 0);
+                if (names.join("\n") === carousel.themes.join("\n")) return;
                 carousel.themes = names;
                 const current = names.indexOf(Theme.name);
                 strip.currentIndex = current >= 0 ? current : 0;
