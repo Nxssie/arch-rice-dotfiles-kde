@@ -10,3 +10,5 @@ Downscaled to cover 2560x1440. `art.webp` is a 1280x854 centre crop of the same 
 | rosepine | rose-pine/wallpapers | https://raw.githubusercontent.com/rose-pine/wallpapers/main/photography/kainoa-kanter/bay.jpg |
 | gruvbox | AngelJumbo/gruvbox-wallpapers | https://raw.githubusercontent.com/AngelJumbo/gruvbox-wallpapers/main/wallpapers/photography/houseonthesideofalake.jpg |
 | tokyonight | yukazakiri/themed-wallpapers | https://raw.githubusercontent.com/yukazakiri/themed-wallpapers/master/tokyo-dark/wallhaven-ml1ey9.png |
+| rosepinedawn | bjarneo/omarchy-rose-pine-dawn-v2-theme | https://raw.githubusercontent.com/bjarneo/omarchy-rose-pine-dawn-v2-theme/main/backgrounds/4-sorbet.webp |
+| latte | bjarneo/omarchy-catppuccin-latte-v2-theme | https://raw.githubusercontent.com/bjarneo/omarchy-catppuccin-latte-v2-theme/main/backgrounds/1-porcelain.webp |

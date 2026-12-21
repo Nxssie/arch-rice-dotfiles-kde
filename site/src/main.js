@@ -8,6 +8,8 @@ const THEMES = [
   { name: "Kanagawa", base: "#1f1f28", text: "#dcd7ba", accent: "#e6c384", deep: "#b39867" },
   { name: "Nord", base: "#2e3440", text: "#d8dee9", accent: "#88c0d0", deep: "#6a96a2" },
   { name: "RosePine", base: "#191724", text: "#e0def4", accent: "#ebbcba", deep: "#b79391" },
+  { name: "RosePineDawn", base: "#faf4ed", text: "#575279", accent: "#286983", deep: "#1f5266", light: true },
+  { name: "CatppuccinLatte", base: "#eff1f5", text: "#4c4f69", accent: "#8839ef", deep: "#6a2cba", light: true },
   { name: "TokyoNight", base: "#1a1b26", text: "#c0caf5", accent: "#7aa2f7", deep: "#5f7ec1" },
   { name: "YoRHa", base: "#DCD8C0", text: "#454138", accent: "#D35C31", deep: "#A54826", light: true },
 ];

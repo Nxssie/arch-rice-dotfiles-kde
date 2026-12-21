@@ -196,11 +196,13 @@ Singleton {
     // ---- Decorative art per theme (launcher band, settings coin) ----------
     readonly property var artByTheme: ({
         "Catppuccin": "/home/nxssie/Pictures/wallpapers/catppuccin/art.webp",
+        "CatppuccinLatte": "/home/nxssie/Pictures/wallpapers/latte/art.webp",
         "Everforest": "/home/nxssie/Pictures/wallpapers/everforest/art.webp",
         "Gruvbox": "/home/nxssie/Pictures/wallpapers/gruvbox/art.webp",
         "Kanagawa": "/home/nxssie/Pictures/wallpapers/kanagawa/art.webp",
         "Nord": "/home/nxssie/Pictures/wallpapers/nord/art.webp",
         "RosePine": "/home/nxssie/Pictures/wallpapers/rosepine/art.webp",
+        "RosePineDawn": "/home/nxssie/Pictures/wallpapers/rosepinedawn/art.webp",
         "TokyoNight": "/home/nxssie/Pictures/wallpapers/tokyonight/art.webp",
         "YoRHa": "/home/nxssie/Pictures/wallpapers/yorha/art.webp"
     })
