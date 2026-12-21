@@ -37,6 +37,11 @@ Scope {
     // One-shot: the Audio panel opens with its earbuds drawer unfolded.
     property bool levelsExpand: false
     property bool themeCarouselOpen: false
+    // A tray item's context menu (TrayMenu.qml): the menu to show and the bar
+    // icon it unfolds from, which lives on the screen that claimed it.
+    property bool trayMenuOpen: false
+    property var trayMenuHandle: null
+    property Item trayMenuAnchor: null
 
     // Now playing over a game (MediaTab.qml in MiniPlayer.qml): a tab hanging
     // from the top edge on the overlay layer, the one layer KWin keeps over a
@@ -141,12 +146,13 @@ Scope {
     // panel was added and clicks stopped reaching it.
     readonly property var panelFlags: [
         "launcherOpen", "emojiOpen", "notificationsOpen", "sessionOpen", "shortcutsOpen", "calendarOpen",
-        "networkOpen", "systemOpen", "levelsOpen", "aiOpen", "localModelOpen", "containersOpen", "torrentsOpen", "batteryOpen", "settingsOpen", "themeCarouselOpen"
+        "networkOpen", "systemOpen", "levelsOpen", "aiOpen", "localModelOpen", "containersOpen", "torrentsOpen", "batteryOpen", "settingsOpen", "themeCarouselOpen", "trayMenuOpen"
     ]
 
     readonly property bool anyPanelOpen: launcherOpen || emojiOpen || notificationsOpen
         || sessionOpen || shortcutsOpen || calendarOpen || networkOpen || systemOpen
         || levelsOpen || aiOpen || localModelOpen || containersOpen || torrentsOpen || batteryOpen || settingsOpen || themeCarouselOpen
+        || trayMenuOpen
 
     function closePanels() {
         for (const flag of panelFlags) root[flag] = false;
@@ -207,6 +213,17 @@ Scope {
     }
 
     function toggleThemePicker() { show("themeCarouselOpen"); }
+
+    // Same icon again closes it; another icon's menu replaces it.
+    function toggleTrayMenu(anchor, menu) {
+        const same = trayMenuOpen && trayMenuAnchor === anchor;
+        closePanels();
+        if (same || !menu) return;
+        trayMenuAnchor = anchor;
+        trayMenuHandle = menu;
+        claimScreen();
+        trayMenuOpen = true;
+    }
 
     function toggleNotifications() { show("notificationsOpen"); }
     function toggleNetwork() { show("networkOpen"); }

@@ -268,6 +268,12 @@ PanelWindow {
         presenting: drawer.isPanelScreen
         anchorItem: bar.sessionAnchor
     }
+    TrayMenu {
+        shell: drawer.shell
+        host: drawer
+        border: drawer.border
+        presenting: drawer.isPanelScreen
+    }
     ShortcutsPanel {
         shell: drawer.shell
         presenting: drawer.isPanelScreen

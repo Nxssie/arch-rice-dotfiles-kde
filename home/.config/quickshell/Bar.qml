@@ -360,12 +360,12 @@ Item {
                     acceptedButtons: Qt.LeftButton | Qt.RightButton
                     onClicked: mouse => {
                         if (mouse.button === Qt.RightButton || trayItem.modelData.onlyMenu) {
-                            // KDE: the custom popup fights KWin's popup grabs and
-                            // comes up empty; use the app's native menu instead.
-                            if (trayItem.modelData.hasMenu) {
-                                const p = trayItem.mapToItem(null, 0, trayItem.height + 4);
-                                trayItem.modelData.display(trayItem.QsWindow.window, p.x, p.y);
-                            }
+                            // Drawn by the shell as a panel (TrayMenu.qml): Qt's
+                            // native menu came out with black corners and the
+                            // process palette instead of the theme.
+                            if (trayItem.modelData.hasMenu)
+                                panel.shell.fromScreen(panel.screenName)
+                                    .toggleTrayMenu(trayItem, trayItem.modelData.menu);
                         } else if (trayItem.torrent) {
                             panel.shell.fromScreen(panel.screenName).toggleTorrents();
                         } else if (/thunderbird/i.test(trayItem.modelData.id)) {
