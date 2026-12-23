@@ -1308,7 +1308,7 @@ Scope {
     property real gpuMemoryUsed: 0      // MiB
     property real gpuMemoryTotal: 0     // MiB
     readonly property int gpuMemoryPercent: gpuMemoryTotal > 0 ? Math.round(gpuMemoryUsed / gpuMemoryTotal * 100) : 0
-    property string gpuName: "NVIDIA"
+    property string gpuName: ""
     property int gpuTemperature: 0
     property real gpuPower: 0           // W
     property var gpuHistory: []
@@ -1316,19 +1316,21 @@ Scope {
         id: gpuProcess
         running: root.hasGpu
         // AMD (amdgpu sysfs) instead of nvidia-smi: same CSV every 2.5 s,
-        // util %, VRAM used MiB, VRAM total MiB, edge temp C, power W.
+        // util %, VRAM used MiB, VRAM total MiB, edge temp C, power W, name.
+        // The name is the marketing one from libdrm's amdgpu.ids, matched by
+        // PCI device id and revision (Navi 48 c0 = 9070 XT, c3 = 9070...).
         command: ["sh", "-c",
             "d=''; for c in /sys/class/drm/card*/device; do [ -f \"$c/gpu_busy_percent\" ] && { d=$c; break; }; done; " +
             "[ -n \"$d\" ] || exit 1; h=$(ls -d \"$d\"/hwmon/hwmon* | head -n1); " +
             "while :; do " +
             "u=$(cat \"$d/gpu_busy_percent\"); mu=$(cat \"$d/mem_info_vram_used\"); mt=$(cat \"$d/mem_info_vram_total\"); " +
             "t=$(cat \"$h/temp1_input\"); p=$(cat \"$h/power1_average\" 2>/dev/null || cat \"$h/power1_input\" 2>/dev/null || echo 0); " +
-            "echo \"$u, $((mu/1048576)), $((mt/1048576)), $((t/1000)), $((p/1000000))\"; sleep 2.5; done"]
+            "echo \"$u, $((mu/1048576)), $((mt/1048576)), $((t/1000)), $((p/1000000)), $n\"; sleep 2.5; done"]
         stdout: SplitParser {
             onRead: line => {
                 const values = line.split(",");
                 const fields = values.slice(0, 5).map(field => parseFloat(field));
-                if (values[5]) root.gpuName = values[5].trim().replace(/^NVIDIA (GeForce )?/, "");
+                if (values[5]) root.gpuName = values[5].trim().replace(/^(NVIDIA (GeForce )?|AMD (Radeon )?)/, "");
                 if (fields.length < 5 || fields.some(field => isNaN(field))) return;
                 root.gpuAvailable = true;
                 root.gpuPercent = Math.round(fields[0]);
@@ -1355,6 +1357,8 @@ Scope {
     property int updatesRepo: -1
     property int updatesAur: -1
     readonly property int updatesTotal: Math.max(0, updatesRepo) + Math.max(0, updatesAur)
+            "id=$(sed 's/^0x//' \"$d/device\" | tr a-f A-F); rev=$(sed 's/^0x//' \"$d/revision\" | tr a-f A-F); " +
+            "n=$(awk -F'\\t' -v k=\"$id,\" -v r=\"$rev,\" '$1==k && $2==r {print $3; exit}' /usr/share/libdrm/amdgpu.ids 2>/dev/null | tr -d ,); " +
     property bool updatesDue: false
     property real updatesDays: -1
     property var updatesNews: []

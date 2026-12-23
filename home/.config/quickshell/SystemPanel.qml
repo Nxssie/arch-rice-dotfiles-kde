@@ -216,7 +216,7 @@ Popover {
             Hero {
                 visible: system.shellState.hasGpu
                 label: "GPU"
-                model: "RX 6700 XT"
+                model: system.shellState.gpuName
                 tone: system.gpuTone
                 load: system.shellState.gpuAvailable ? system.shellState.gpuPercent : null
                 temperature: system.shellState.gpuAvailable ? system.shellState.gpuTemperature : -1
