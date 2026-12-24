@@ -1322,6 +1322,8 @@ Scope {
         command: ["sh", "-c",
             "d=''; for c in /sys/class/drm/card*/device; do [ -f \"$c/gpu_busy_percent\" ] && { d=$c; break; }; done; " +
             "[ -n \"$d\" ] || exit 1; h=$(ls -d \"$d\"/hwmon/hwmon* | head -n1); " +
+            "id=$(sed 's/^0x//' \"$d/device\" | tr a-f A-F); rev=$(sed 's/^0x//' \"$d/revision\" | tr a-f A-F); " +
+            "n=$(awk -F'\\t' -v k=\"$id,\" -v r=\"$rev,\" '$1==k && $2==r {print $3; exit}' /usr/share/libdrm/amdgpu.ids 2>/dev/null | tr -d ,); " +
             "while :; do " +
             "u=$(cat \"$d/gpu_busy_percent\"); mu=$(cat \"$d/mem_info_vram_used\"); mt=$(cat \"$d/mem_info_vram_total\"); " +
             "t=$(cat \"$h/temp1_input\"); p=$(cat \"$h/power1_average\" 2>/dev/null || cat \"$h/power1_input\" 2>/dev/null || echo 0); " +
@@ -1357,8 +1359,6 @@ Scope {
     property int updatesRepo: -1
     property int updatesAur: -1
     readonly property int updatesTotal: Math.max(0, updatesRepo) + Math.max(0, updatesAur)
-            "id=$(sed 's/^0x//' \"$d/device\" | tr a-f A-F); rev=$(sed 's/^0x//' \"$d/revision\" | tr a-f A-F); " +
-            "n=$(awk -F'\\t' -v k=\"$id,\" -v r=\"$rev,\" '$1==k && $2==r {print $3; exit}' /usr/share/libdrm/amdgpu.ids 2>/dev/null | tr -d ,); " +
     property bool updatesDue: false
     property real updatesDays: -1
     property var updatesNews: []
