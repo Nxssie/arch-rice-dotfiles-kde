@@ -525,6 +525,7 @@ Scope {
         const activeNames = {};
         let nord = null;
         let warp = null;
+        let tailscale = null;
         let section = "";
 
         for (const line of payload.split("\n")) {
@@ -533,9 +534,15 @@ Scope {
                 section = line.trim();
                 if (section === "#NORD") nord = {};
                 if (section === "#WARP") warp = {};
+                if (section === "#TAILSCALE") tailscale = "";
                 continue;
             }
             if (!line.trim()) continue;
+            if (section === "#TAILSCALE") {
+                // `tailscale status --json`, parsed once the scan is done.
+                tailscale += line + "\n";
+                continue;
+            }
             if (section === "#WARP") {
                 // "Status update: Connected", then "Network: healthy" or
                 // "Reason: ..." depending on the state.
@@ -619,6 +626,24 @@ Scope {
                 "active": status === "Connected"
             }].concat(vpnList);
         }
+        if (tailscale !== null) {
+            let state = {};
+            try { state = JSON.parse(tailscale); } catch (error) {}
+            const running = state.BackendState === "Running";
+            const peers = Object.values(state.Peer || {});
+            const online = peers.filter(peer => peer.Online).length;
+            const exitNode = peers.find(peer => peer.ExitNode);
+            const address = (state.TailscaleIPs || []).find(ip => ip.indexOf(":") < 0) || "";
+            const parts = [address, online + " online"];
+            if (exitNode) parts.push("via " + exitNode.HostName);
+            vpnList = [{
+                "name": "Tailscale",
+                "kind": "tailscale",
+                "active": running,
+                "detail": running ? parts.filter(part => part).join(" · ")
+                        : state.BackendState === "NeedsLogin" ? "Needs login" : ""
+            }].concat(vpnList);
+        }
         networkList = networks;
         networkBusy = false;
     }
@@ -698,6 +723,14 @@ Scope {
                    "done; " +
                    "warp-cli --accept-tos status | tail -1; exit 1"],
                 (vpn.active ? "Disconnecting " : "Connecting ") + vpn.name);
+            return;
+        }
+        if (vpn.kind === "tailscale") {
+            // A mesh, not a default route (unless an exit node is set), so it
+            // coexists with NordVPN and WARP. Plain `up` keeps the saved prefs;
+            // the timeout stops it hanging on a login it cannot show.
+            runNetworkAction(["tailscale", vpn.active ? "down" : "up"].concat(vpn.active ? [] : ["--timeout=20s"]),
+                             (vpn.active ? "Disconnecting " : "Connecting ") + vpn.name);
             return;
         }
         runNetworkAction(["nmcli", "connection", vpn.active ? "down" : "up", "id", vpn.name],
@@ -943,7 +976,9 @@ Scope {
             // so its state only exists in its own CLI.
             "command -v nordvpn >/dev/null 2>&1 && { echo '#NORD'; nordvpn status 2>/dev/null; }; " +
             // Same for Cloudflare WARP (warp-svc).
-            "command -v warp-cli >/dev/null 2>&1 && { echo '#WARP'; warp-cli --accept-tos status 2>/dev/null; }"]
+            "command -v warp-cli >/dev/null 2>&1 && { echo '#WARP'; warp-cli --accept-tos status 2>/dev/null; }; " +
+            // And Tailscale (tailscaled); needs the user set as its operator.
+            "command -v tailscale >/dev/null 2>&1 && { echo '#TAILSCALE'; tailscale status --json 2>/dev/null; }"]
         stdout: StdioCollector { onStreamFinished: root.applyNetworkScan(text) }
     }
 

@@ -526,7 +526,7 @@ Popover {
                             Text {
                                 text: vpnRow.modelData.active
                                     ? (vpnRow.modelData.detail ? "Connected · " + vpnRow.modelData.detail : "Connected")
-                                    : "Off"
+                                    : (vpnRow.modelData.detail || "Off")
                                 color: vpnRow.modelData.active ? Theme.accentText : Theme.textDim
                                 font.family: Theme.fontSans; font.pixelSize: Theme.fontLabel; font.weight: Font.Medium
                             }
