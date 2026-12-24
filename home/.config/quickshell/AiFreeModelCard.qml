@@ -7,6 +7,8 @@ Rectangle {
     id: card
     required property var entry
     property color brand: Theme.textFaint
+    // From OpenCode's status page while the model misbehaves, else null.
+    property var trouble: null
     readonly property color stripe: entry.trains ? Theme.warn
         : entry.isNew ? Theme.accent : Theme.alpha(card.brand, 0.35)
     implicitHeight: body.implicitHeight + 20
@@ -52,6 +54,11 @@ Rectangle {
             Repeater {
                 // Filled pills are warnings and news; outlined ones are notes.
                 model: [
+                    card.trouble ? {
+                        label: card.trouble.level === "down" ? "DOWN"
+                            : card.trouble.reason === "latency" ? "SLOW" : "FAILING",
+                        tone: card.trouble.level === "down" ? Theme.critical : Theme.warn, filled: true
+                    } : null,
                     card.entry.trains ? { label: "MAY TRAIN", tone: Theme.warn, filled: true } : null,
                     card.entry.isNew ? { label: "NEW", tone: Theme.accent, filled: true } : null,
                     card.entry.beta ? { label: "BETA", tone: Theme.textFaint, filled: false } : null,

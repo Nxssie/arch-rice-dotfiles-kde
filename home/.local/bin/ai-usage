@@ -18,6 +18,13 @@ Prints one JSON object:
              whose regular version would spend the Go quota;
              limits: {zen|go: {since, resetsAt}} while OpenCode refuses
              that plan's free models (from its stored 429s).
+  status:  { providers: {"Claude"|"Codex"|"OpenCode Go": {level, url}},
+             issues: [{provider, service, level, reason, models, since, url}],
+             models: {go|zen: {id: {level, reason}}} }
+           From the public status pages, at most every STATUS_TTL_S. level is
+           ok|degraded|down|unknown; unknown when a page can't be read, never
+           ok by default. issues and models only list what is not ok;
+           paid Zen has to be degraded for ZEN_GRACE_S to be listed.
 
 Plan limits, same sources T3 Code uses (reverse engineered from its bundle):
   1. T3's own caches (~/.t3/caches/*.json) when T3 refreshed them < T3_FRESH_MIN
@@ -42,6 +49,7 @@ import glob
 import json
 import os
 import base64
+import concurrent.futures
 import secrets
 import socket
 import sqlite3
@@ -212,10 +220,10 @@ class RateLimited(Exception):
         self.retry_after = retry_after
 
 
-def http_json(url, headers):
+def http_json(url, headers, timeout=10):
     req = urllib.request.Request(url, headers=headers)
     try:
-        with urllib.request.urlopen(req, timeout=10) as r:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
             return json.load(r)
     except urllib.error.HTTPError as e:
         if e.code == 429:
@@ -628,6 +636,111 @@ def free_limits():
     return out
 
 
+# ---- Service status --------------------------------------------------------
+STATUS_TTL_S = 110  # the panel asks every 60 s: every other run fetches
+STATUS_KEEP_S = 600  # how long a failed fetch may keep showing the last answer
+ZEN_GRACE_S = 600  # paid Zen has many 2-4 min blips: only show those that last
+LEVELS = ["ok", "unknown", "degraded", "down"]  # worst last
+OPENCODE_LEVELS = {"operational": "ok", "degraded": "degraded", "outage": "down"}
+STATUSPAGE_LEVELS = {"operational": "ok", "degraded_performance": "degraded",
+                     "partial_outage": "degraded", "under_maintenance": "degraded",
+                     "major_outage": "down", "full_outage": "down"}
+
+
+def worst(levels):
+    return max(levels, key=LEVELS.index, default="unknown")
+
+
+def status_opencode():
+    """The tile's level is the plan's own (gateway + Go); Zen only adds issues."""
+    page = "https://opencode.ai/status/"
+    data = http_json(page + "api/status", {"User-Agent": "ai-usage/1.0"}, timeout=5)
+    # Their page stops trusting a snapshot after 3 minutes; so do we.
+    if data.get("stale") or time.time() - data["updatedAt"] / 1000 > 180:
+        raise ValueError("stale status")
+    services = {c["service"]: c for c in data["components"]}
+    issues, models, levels = [], {"go": {}, "zen": {}}, {}
+    for sid, label in (("inference", "OpenCode inference"), ("go", "OpenCode Go"),
+                       ("payg", "OpenCode Zen"), ("free", "OpenCode free models")):
+        c = services.get(sid) or {}
+        level = levels[sid] = OPENCODE_LEVELS.get(c.get("status"), "unknown")
+        if level in ("degraded", "down"):
+            issues.append({"provider": "OpenCode Go", "service": label, "level": level,
+                           "reason": c.get("reason") or "",
+                           "models": [m["id"] for m in c.get("models") or []],
+                           "since": iso(c["since"] / 1000) if c.get("since") else "", "url": page})
+        plan = {"go": "go", "free": "zen"}.get(sid)
+        if plan:
+            for m in c.get("breakdown") or []:
+                state = OPENCODE_LEVELS.get(m.get("status"), "unknown")
+                if state in ("degraded", "down"):
+                    models[plan][m["id"]] = {"level": state, "reason": m.get("reason") or ""}
+    return {"level": worst([levels["inference"], levels["go"]]), "url": page,
+            "issues": issues, "models": models}
+
+
+def status_page(provider, page, wanted):
+    """Statuspage-style summary.json, only the components in wanted {name: label}."""
+    data = http_json(page + "api/v2/summary.json", {"User-Agent": "ai-usage/1.0"}, timeout=5)
+    found = {c["name"]: c for c in data["components"] if c["name"] in wanted}
+    issues = []
+    levels = ["unknown"] * (len(wanted) - len(found))  # renamed on their side
+    for name, c in found.items():
+        level = STATUSPAGE_LEVELS.get(c.get("status"), "unknown")
+        levels.append(level)
+        if level not in ("degraded", "down"):
+            continue
+        incident = next((i for i in data.get("incidents") or []
+                         if any(x.get("name") == name for x in i.get("components") or [])), {})
+        maintenance = c["status"] == "under_maintenance"
+        issues.append({"provider": provider, "service": wanted[name], "level": level,
+                       "reason": "maintenance" if maintenance else incident.get("name") or "",
+                       "models": [], "since": incident.get("started_at") or c.get("updated_at") or "",
+                       "url": incident.get("shortlink") or page})
+    return {"level": worst(levels), "url": page, "issues": issues}
+
+
+STATUS_SOURCES = {
+    "Claude": ("https://status.claude.com/", lambda: status_page(
+        "Claude", "https://status.claude.com/",
+        {"Claude Code": "Claude Code", "Claude API (api.anthropic.com)": "Claude API"})),
+    "Codex": ("https://status.openai.com/", lambda: status_page(
+        "Codex", "https://status.openai.com/",
+        {"CLI": "Codex CLI", "Codex API": "Codex API", "Responses": "OpenAI Responses API"})),
+    "OpenCode Go": ("https://opencode.ai/status/", status_opencode),
+}
+
+
+def is_blip(issue):
+    if issue["service"] != "OpenCode Zen" or issue["level"] == "down" or not issue["since"]:
+        return False
+    return time.time() - dt.datetime.fromisoformat(issue["since"]).timestamp() < ZEN_GRACE_S
+
+
+def service_status():
+    cache = load_cache("status.json")
+    now = time.time()
+    due = [n for n in STATUS_SOURCES if (cache.get(n) or {}).get("triedAt", 0) < now - STATUS_TTL_S]
+    if due:
+        with concurrent.futures.ThreadPoolExecutor(len(due)) as pool:
+            jobs = {n: pool.submit(STATUS_SOURCES[n][1]) for n in due}
+        for name, job in jobs.items():
+            try:
+                cache[name] = {"triedAt": now, "fetchedAt": now, "data": job.result()}
+            except Exception:
+                cache[name] = {**(cache.get(name) or {}), "triedAt": now}
+        save_cache("status.json", cache)
+    out = {"providers": {}, "issues": [], "models": {"go": {}, "zen": {}}}
+    for name, (url, _) in STATUS_SOURCES.items():
+        entry = cache.get(name) or {}
+        data = entry.get("data") if entry.get("fetchedAt", 0) > now - STATUS_KEEP_S else None
+        data = data or {"level": "unknown", "url": url, "issues": []}
+        out["providers"][name] = {"level": data["level"], "url": data["url"]}
+        out["issues"] += [i for i in data["issues"] if not is_blip(i)]
+        out["models"] = data.get("models") or out["models"]
+    return out
+
+
 def opencode_days():
     days = {}
     db = HOME + "/.local/share/opencode/opencode.db"
@@ -710,8 +823,12 @@ def main():
             free["limits"] = free_limits()
         except Exception:
             pass
+    try:
+        status = service_status()
+    except Exception:
+        status = {}
     print(json.dumps({"aiUsage": {"providers": providers, "refreshedAt": NOW.isoformat()},
-                      "spend": spend, "freeModels": free}))
+                      "spend": spend, "freeModels": free, "status": status}))
 
 
 if __name__ == "__main__":

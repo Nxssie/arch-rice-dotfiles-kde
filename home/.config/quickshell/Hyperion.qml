@@ -31,6 +31,8 @@ Singleton {
     property var aiSpend: null
     // OpenCode's promotional free models: { go: [...], zen: [...] }.
     property var aiFreeModels: ({ go: [], zen: [] })
+    // Public status pages: { providers, issues, models }, see ai-usage.
+    property var aiStatus: ({})
     property bool aiSpendLoading: false
     property bool aiSpendFailed: false
     property double aiSpendLoadedAt: 0
@@ -135,6 +137,7 @@ Singleton {
                     root.aiRefreshedAt = data.aiUsage.refreshedAt || "";
                     root.aiSpend = data.spend;
                     root.aiFreeModels = data.freeModels || { go: [], zen: [] };
+                    root.aiStatus = data.status || {};
                     root.aiSpendFailed = false;
                     root.aiSpendLoadedAt = Date.now();
                     root.aiLoaded = true;

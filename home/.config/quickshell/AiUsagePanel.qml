@@ -90,6 +90,31 @@ Popover {
         return dollarCap(credit) ? "/ " + money(credit.limit).replace(/\.0+$/, "") : "";
     }
 
+    // Service status, from the providers' public status pages.
+    readonly property var issues: (Hyperion.aiStatus && Hyperion.aiStatus.issues) || []
+    function statusOf(provider) {
+        const all = (Hyperion.aiStatus && Hyperion.aiStatus.providers) || {};
+        return all[provider.name] || null;
+    }
+    function statusTone(level) {
+        return level === "ok" ? Theme.ok : level === "degraded" ? Theme.warn
+            : level === "down" ? Theme.critical : Theme.textFaint;
+    }
+    function issueText(issue) {
+        const reasons = { errors: "errors", upstream: "upstream errors", latency: "slow responses", availability: "unavailable" };
+        const what = (reasons[issue.reason] || issue.reason || (issue.level === "down" ? "outage" : "degraded"))
+            + (issue.models.length ? " in " + issue.models.join(", ") : "");
+        const minutes = Math.floor((now - new Date(issue.since || "").getTime()) / 60000);
+        const age = !(minutes >= 1) ? "" : minutes < 60 ? minutes + "m"
+            : minutes < 1440 ? Math.floor(minutes / 60) + "h" : Math.floor(minutes / 1440) + "d";
+        return issue.service + " · " + what + (age ? " · for " + age : "");
+    }
+    // launch-here: a browser started from here must outlive the shell.
+    function openPage(url) {
+        Quickshell.execDetached([Quickshell.env("HOME") + "/.local/bin/launch-here", "xdg-open", url]);
+        shell.closePanels();
+    }
+
     readonly property var slotShort: ({ short: "5 h", weekly: "Week", monthly: "Month" })
 
     // Outer ring: the long window (week, else month). Inner ring: always 5h.
@@ -277,6 +302,18 @@ Popover {
                 GradientStop { position: 0.0; color: Theme.alpha(tile.brand, tile.monoBrand ? 0.08 : 0.2) }
                 GradientStop { position: 0.55; color: Theme.alpha(tile.brand, 0) }
             }
+        }
+
+        // Service status; a hollow dot means the status page can't be read.
+        Rectangle {
+            readonly property var service: usage.statusOf(tile.provider)
+            readonly property color tone: usage.statusTone(service ? service.level : "")
+            visible: service !== null
+            anchors { top: parent.top; right: parent.right; margins: 12 }
+            width: 8; height: 8; radius: 4
+            color: service && service.level !== "unknown" ? tone : "transparent"
+            border.width: 1
+            border.color: tone
         }
 
         ColumnLayout {
@@ -469,6 +506,53 @@ Popover {
                             Layout.fillWidth: true
                             Layout.preferredWidth: 1
                             Layout.preferredHeight: implicitHeight
+                        }
+                    }
+                }
+
+                // Only while something is wrong: one card, a line per issue; a
+                // click on a line opens its status page.
+                Rectangle {
+                    id: issueCard
+                    readonly property color tone: usage.statusTone(
+                        usage.issues.some(i => i.level === "down") ? "down" : "degraded")
+                    visible: usage.issues.length > 0
+                    Layout.fillWidth: true
+                    implicitHeight: issueColumn.implicitHeight + 8
+                    radius: 8
+                    color: Theme.alpha(tone, 0.12)
+                    border.width: 1
+                    border.color: Theme.alpha(tone, 0.35)
+                    Column {
+                        id: issueColumn
+                        anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; margins: 4 }
+                        Repeater {
+                            model: usage.issues
+                            Rectangle {
+                                id: issueRow
+                                required property var modelData
+                                readonly property color tone: usage.statusTone(modelData.level)
+                                width: issueColumn.width
+                                height: issueLabel.implicitHeight + 6
+                                radius: 5
+                                color: Theme.alpha(tone, issueHover.hovered ? 0.16 : 0)
+                                Rectangle {
+                                    id: issueDot
+                                    anchors { left: parent.left; leftMargin: 7; verticalCenter: parent.verticalCenter }
+                                    width: 5; height: 5; radius: 2.5
+                                    color: issueRow.tone
+                                }
+                                Label {
+                                    id: issueLabel
+                                    anchors { left: issueDot.right; right: parent.right; verticalCenter: parent.verticalCenter; leftMargin: 7; rightMargin: 7 }
+                                    text: usage.issueText(issueRow.modelData)
+                                    textFormat: Text.PlainText
+                                    color: Theme.text
+                                    font.pixelSize: Theme.fontLabel; font.weight: Font.Medium
+                                }
+                                HoverHandler { id: issueHover; cursorShape: Qt.PointingHandCursor }
+                                TapHandler { onTapped: usage.openPage(issueRow.modelData.url) }
+                            }
                         }
                     }
                 }

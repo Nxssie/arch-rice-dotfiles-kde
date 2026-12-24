@@ -21,6 +21,11 @@ Rectangle {
         return [["Go", l.go], ["Zen", l.zen]].filter(e => e[1])
             .map(e => Object.assign({ plan: e[0] }, e[1]));
     }
+    // Status page trouble for one model: { level, reason } or null.
+    function troubleOf(entry) {
+        const m = (Hyperion.aiStatus && Hyperion.aiStatus.models) || {};
+        return (m[entry.plan.toLowerCase()] || {})[entry.id] || null;
+    }
     function limited(plan) { return limits.some(l => l.plan === plan); }
     visible: models.length > 0
     implicitHeight: visible ? column.implicitHeight + 32 : 0
@@ -102,6 +107,7 @@ Rectangle {
                     required property var modelData
                     entry: modelData
                     brand: free.brand
+                    trouble: free.troubleOf(modelData)
                     opacity: free.limited(modelData.plan) ? 0.45 : 1
                     Layout.fillWidth: true
                     Layout.preferredWidth: 1
