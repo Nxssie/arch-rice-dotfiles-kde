@@ -1336,6 +1336,25 @@ Scope {
         }
     }
 
+    // Case fans: the state fan-curve.service publishes (fans/ in the repo), or
+    // null without it. Only polled while the System panel is open.
+    property var fans: null
+    function refreshFans() { if (!fansProcess.running) fansProcess.running = true; }
+    function setFanProfile(name) {
+        fanProfileProcess.command = ["sh", "-c", "printf '%s\\n' \"$1\" > /var/lib/fan-curve/profile", "sh", name];
+        fanProfileProcess.running = true;
+    }
+    Process {
+        id: fansProcess
+        command: ["cat", "/run/fan-curve/status.json"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try { root.fans = JSON.parse(text); } catch (error) { root.fans = null; }
+            }
+        }
+    }
+    Process { id: fanProfileProcess }
+
     // GPU (was RTX 4070 upstream; now AMD via sysfs). One long-lived nvidia-smi streaming a CSV line every 2.5 s,
     // instead of spawning it on every metrics tick.
     property bool gpuAvailable: false

@@ -39,6 +39,8 @@ file here changes the live desktop. Talk to the owner in Spanish.
 - Case fans: `fans/fan-curve` drives the NZXT controller from CPU and GPU
   temperatures. It runs as root from a copy in `/usr/local/bin`, so after an
   edit the owner has to run `sudo fans/setup-fans.sh` again.
+  The System panel reads `/run/fan-curve/status.json` and writes the profile
+  to `/var/lib/fan-curve/profile`.
 
 ## Upstream
 

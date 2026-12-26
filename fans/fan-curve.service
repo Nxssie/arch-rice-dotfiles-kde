@@ -6,6 +6,7 @@ ExecStart=/usr/local/bin/fan-curve
 # Also after a crash: never leave the fans stuck at a quiet duty.
 ExecStopPost=/usr/local/bin/fan-curve --safe
 Restart=always
+RuntimeDirectory=fan-curve
 RestartSec=3
 NoNewPrivileges=yes
 ProtectSystem=strict

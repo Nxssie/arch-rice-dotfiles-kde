@@ -453,6 +453,108 @@ Popover {
             }
         }
 
+        // ---- Fans: profile, what is driving them, and each one's speed ----
+        Platter {
+            id: fansPlatter
+            readonly property var fans: system.shellState.fans
+            // The pick shows at once; the service confirms it within 2 s.
+            property string picked: ""
+            readonly property string profile: picked || (fans ? fans.profile : "")
+            onFansChanged: if (fans && fans.profile === picked) picked = ""
+            visible: fans !== null
+            Layout.fillWidth: true
+            Layout.preferredHeight: fansColumn.implicitHeight + 28
+            Timer {
+                interval: 2000; repeat: true; triggeredOnStart: true
+                running: system.effectiveOpen
+                onTriggered: system.shellState.refreshFans()
+            }
+            Timer { id: pickTimeout; interval: 6000; onTriggered: fansPlatter.picked = "" }
+
+            ColumnLayout {
+                id: fansColumn
+                anchors { left: parent.left; right: parent.right; top: parent.top; margins: 14 }
+                spacing: 12
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 6
+                    Text {
+                        text: "Fans"
+                        color: Theme.text
+                        font.family: Theme.fontSans; font.pixelSize: Theme.fontLabel; font.weight: Font.DemiBold
+                    }
+                    Text {
+                        Layout.fillWidth: true
+                        elide: Text.ElideRight
+                        text: {
+                            const f = fansPlatter.fans;
+                            if (!f) return "";
+                            if (f.error) return "sensor lost, safe speed";
+                            if (f.profile === "max") return "fixed at full speed";
+                            return f.driver ? "following " + f.driver + ", " + f.temps[f.driver] + "°" : "at their lowest";
+                        }
+                        color: fansPlatter.fans && fansPlatter.fans.error ? Theme.warn : Theme.textFaint
+                        font.family: Theme.fontSans; font.pixelSize: Theme.fontLabel
+                    }
+                    Repeater {
+                        model: ["quiet", "cool", "max"]
+                        HeaderButton {
+                            required property string modelData
+                            label: modelData.charAt(0).toUpperCase() + modelData.slice(1)
+                            active: fansPlatter.profile === modelData
+                            onTriggered: {
+                                fansPlatter.picked = modelData;
+                                pickTimeout.restart();
+                                system.shellState.setFanProfile(modelData);
+                            }
+                        }
+                    }
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 14
+                    Repeater {
+                        model: fansPlatter.fans ? fansPlatter.fans.fans : []
+                        ColumnLayout {
+                            id: fanCell
+                            required property var modelData
+                            Layout.fillWidth: true
+                            Layout.preferredWidth: 1
+                            spacing: 6
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 4
+                                Text {
+                                    Layout.fillWidth: true
+                                    elide: Text.ElideRight
+                                    text: fanCell.modelData.name
+                                    color: Theme.textDim
+                                    font.family: Theme.fontSans; font.pixelSize: Theme.fontLabel; font.weight: Font.DemiBold
+                                }
+                                Text {
+                                    text: fanCell.modelData.percent + "%"
+                                    color: Theme.textFaint
+                                    font.family: Theme.fontMono; font.pixelSize: Theme.fontCaption
+                                }
+                            }
+                            MeterBar {
+                                Layout.fillWidth: true
+                                implicitHeight: 6
+                                value: fanCell.modelData.percent
+                                tone: fanCell.modelData.name === "GPU" ? system.gpuTone : Theme.accent
+                            }
+                            Text {
+                                text: fanCell.modelData.rpm === null ? "--"
+                                    : fanCell.modelData.rpm === 0 ? "stopped" : fanCell.modelData.rpm + " rpm"
+                                color: Theme.text
+                                font.family: Theme.fontMono; font.pixelSize: Theme.fontCaption
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         // ---- Load graph: CPU (and GPU), last 10 min ----
         Platter {
             Layout.fillWidth: true
