@@ -1,0 +1,166 @@
+#!/usr/bin/python3 -I
+"""Case fan curve for the NZXT controller (nzxt-smart2), from CPU and GPU temps.
+
+The controller only holds a fixed duty, so something has to move it. Every
+sensor has its own curve and the most demanding one wins. When a sensor can't
+be read the fans go to SAFE, and on exit they are left there.
+
+  fan-curve             run (root)
+  fan-curve --dry-run   print what it would do, write nothing
+"""
+import glob
+import os
+import signal
+import sys
+import time
+
+SYS = os.environ.get("FAN_CURVE_HWMON", "/sys/class/hwmon")
+INTERVAL = 2      # seconds
+SMOOTH = 8        # seconds of temperature averaging, hides Ryzen's short spikes
+UP, DOWN = 4, 1   # fastest duty change, % per second
+SAFE = 70         # % when blind or stopped
+REWRITE = 30      # seconds; the controller may forget its duty on suspend
+
+# (hwmon name, temp label): [(degrees C, duty %)], linear in between.
+CURVES = {
+    ("k10temp", "Tctl"): [(55, 30), (68, 45), (78, 70), (88, 100)],
+    # At a full 304 W the junction sits at 85 and the memory at 82, far from
+    # their limits: no reason to run the fronts near their loud 2200 rpm.
+    ("amdgpu", "junction"): [(60, 30), (85, 50), (95, 75), (103, 100)],
+    # GDDR6 idles at 76 with the GPU fans stopped.
+    ("amdgpu", "mem"): [(78, 30), (88, 50), (95, 75), (101, 100)],
+}
+# channel: (lowest duty %, share of the curve). FAN 1 is both front intakes;
+# 2 and 3 are the top and rear exhausts, a little slower so that more air
+# comes in than goes out. FAN 2 is a DC fan (pwm2_mode 0) and could stall at a
+# low voltage. The CPU cooler is on the motherboard, run by the BIOS.
+FANS = {1: (30, 1.0), 2: (40, 0.85), 3: (30, 0.85)}
+STALL_S = 10      # seconds at 0 rpm before a fan's lowest duty is raised
+STALL_STEP = 10
+
+
+def read(path):
+    with open(path) as f:
+        return f.read().strip()
+
+
+def hwmon(name):
+    for d in glob.glob(SYS + "/hwmon*"):
+        try:
+            if read(d + "/name") == name:
+                return d
+        except OSError:
+            pass
+    raise OSError(f"no {name} sensor")
+
+
+def temp(name, label):
+    d = hwmon(name)
+    for path in glob.glob(d + "/temp*_label"):
+        if read(path) == label:
+            return int(read(path.replace("_label", "_input"))) / 1000
+    raise OSError(f"no {label} in {name}")
+
+
+def duty(curve, t):
+    if t <= curve[0][0]:
+        return curve[0][1]
+    for (t0, d0), (t1, d1) in zip(curve, curve[1:]):
+        if t <= t1:
+            return d0 + (d1 - d0) * (t - t0) / (t1 - t0)
+    return curve[-1][1]
+
+
+def write(channel, percent):
+    d = hwmon("nzxtsmart2")
+    if read(f"{d}/pwm{channel}_enable") != "1":
+        with open(f"{d}/pwm{channel}_enable", "w") as f:
+            f.write("1")
+    with open(f"{d}/pwm{channel}", "w") as f:
+        f.write(str(round(percent * 255 / 100)))
+
+
+class Controller:
+    def __init__(self, dry):
+        self.dry = dry
+        self.temps = {}
+        self.level = None
+        self.floor = {ch: low for ch, (low, _) in FANS.items()}
+        self.stalled = dict.fromkeys(FANS, 0)
+        self.sent = {}
+        self.blind = None
+
+    def target(self):
+        wanted = []
+        try:
+            for key, curve in CURVES.items():
+                now = temp(*key)
+                old = self.temps.get(key, now)
+                self.temps[key] = old + (now - old) * INTERVAL / SMOOTH
+                wanted.append(duty(curve, self.temps[key]))
+        except (OSError, ValueError) as error:
+            if self.blind != str(error):
+                print(f"cannot read a sensor ({error}): fans at {SAFE}% or more", flush=True)
+            self.blind = str(error)
+            return max([SAFE, *wanted])
+        if self.blind:
+            print("sensors back", flush=True)
+            self.blind = None
+        return max(wanted)
+
+    def check_stall(self, channel):
+        try:
+            rpm = int(read(f"{hwmon('nzxtsmart2')}/fan{channel}_input"))
+        except (OSError, ValueError):
+            return
+        self.stalled[channel] = 0 if rpm else self.stalled[channel] + INTERVAL
+        if self.stalled[channel] >= STALL_S and self.floor[channel] < SAFE:
+            self.floor[channel] = min(SAFE, self.floor[channel] + STALL_STEP)
+            self.stalled[channel] = 0
+            print(f"FAN {channel} stopped: lowest duty now {self.floor[channel]}%", flush=True)
+
+    def step(self):
+        want = self.target()
+        if self.level is None:
+            self.level = want
+        self.level = min(max(want, self.level - DOWN * INTERVAL), self.level + UP * INTERVAL)
+        now = time.monotonic()
+        out = {}
+        for channel, (_, share) in FANS.items():
+            if not self.dry:
+                self.check_stall(channel)
+            # Full demand means full speed, whatever the share.
+            percent = 100 if self.level >= 99 else max(self.floor[channel], self.level * share)
+            out[channel] = percent
+            last, at = self.sent.get(channel, (None, 0))
+            if self.dry or (last is not None and abs(last - percent) < 1 and now - at < REWRITE):
+                continue
+            try:
+                write(channel, percent)
+                self.sent[channel] = (percent, now)
+            except OSError as error:
+                print(f"FAN {channel}: {error}", file=sys.stderr, flush=True)
+        return out
+
+
+def main():
+    dry = "--dry-run" in sys.argv[1:]
+    if "--safe" in sys.argv[1:]:
+        for channel in FANS:
+            write(channel, SAFE)
+        return
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+    controller = Controller(dry)
+    while True:
+        out = controller.step()
+        if dry:
+            print("  ".join(f"{label} {t:.0f}C" for (_, label), t in controller.temps.items()),
+                  "->", "  ".join(f"FAN{ch} {p:.0f}%" for ch, p in out.items()), flush=True)
+        time.sleep(INTERVAL)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except KeyboardInterrupt:
+        pass

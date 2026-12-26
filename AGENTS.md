@@ -36,6 +36,9 @@ file here changes the live desktop. Talk to the owner in Spanish.
 - Theme: `Theme.qml` reads the active theme from
   `~/.config/theme-switcher/current/kitty.conf`; `switch-theme.sh` relinks it
   and pokes every client (`qs ipc call theme reload`).
+- Case fans: `fans/fan-curve` drives the NZXT controller from CPU and GPU
+  temperatures. It runs as root from a copy in `/usr/local/bin`, so after an
+  edit the owner has to run `sudo fans/setup-fans.sh` again.
 
 ## Upstream
 
