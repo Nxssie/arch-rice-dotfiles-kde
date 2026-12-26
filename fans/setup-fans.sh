@@ -20,7 +20,7 @@ install -m 755 "$here/fan-curve" /usr/local/bin/fan-curve
 # not its directory, so root always reads a plain file with a name in it.
 install -d -m 755 /var/lib/fan-curve
 [ -e /var/lib/fan-curve/profile ] || echo quiet > /var/lib/fan-curve/profile
-chown "${SUDO_UID:-${PKEXEC_UID:-0}}": /var/lib/fan-curve/profile
+chown "${SUDO_UID:-${PKEXEC_UID:-0}}" /var/lib/fan-curve/profile
 install -m 644 "$here/fan-curve.service" /etc/systemd/system/fan-curve.service
 systemctl daemon-reload
 systemctl enable fan-curve.service
