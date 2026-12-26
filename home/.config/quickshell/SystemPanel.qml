@@ -514,10 +514,14 @@ Popover {
                     Layout.fillWidth: true
                     spacing: 14
                     Repeater {
-                        model: fansPlatter.fans ? fansPlatter.fans.fans : []
+                        // By count, not by the array: that is new on every poll and
+                        // would rebuild the cells, refilling the bars from zero.
+                        model: fansPlatter.fans ? fansPlatter.fans.fans.length : 0
                         ColumnLayout {
                             id: fanCell
-                            required property var modelData
+                            required property int index
+                            readonly property var fan: (fansPlatter.fans && fansPlatter.fans.fans[index])
+                                || { name: "", percent: 0, rpm: null }
                             Layout.fillWidth: true
                             Layout.preferredWidth: 1
                             spacing: 6
@@ -527,12 +531,12 @@ Popover {
                                 Text {
                                     Layout.fillWidth: true
                                     elide: Text.ElideRight
-                                    text: fanCell.modelData.name
+                                    text: fanCell.fan.name
                                     color: Theme.textDim
                                     font.family: Theme.fontSans; font.pixelSize: Theme.fontLabel; font.weight: Font.DemiBold
                                 }
                                 Text {
-                                    text: fanCell.modelData.percent + "%"
+                                    text: fanCell.fan.percent + "%"
                                     color: Theme.textFaint
                                     font.family: Theme.fontMono; font.pixelSize: Theme.fontCaption
                                 }
@@ -540,12 +544,12 @@ Popover {
                             MeterBar {
                                 Layout.fillWidth: true
                                 implicitHeight: 6
-                                value: fanCell.modelData.percent
-                                tone: fanCell.modelData.name === "GPU" ? system.gpuTone : Theme.accent
+                                value: fanCell.fan.percent
+                                tone: fanCell.fan.name === "GPU" ? system.gpuTone : Theme.accent
                             }
                             Text {
-                                text: fanCell.modelData.rpm === null ? "--"
-                                    : fanCell.modelData.rpm === 0 ? "stopped" : fanCell.modelData.rpm + " rpm"
+                                text: fanCell.fan.rpm === null ? "--"
+                                    : fanCell.fan.rpm === 0 ? "stopped" : fanCell.fan.rpm + " rpm"
                                 color: Theme.text
                                 font.family: Theme.fontMono; font.pixelSize: Theme.fontCaption
                             }
