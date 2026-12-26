@@ -3,7 +3,7 @@ import QtQuick.Layouts
 import Quickshell
 import Quickshell.Io
 
-// Local model: an LLM server on the RTX 4070, behind owner-specific systemd units.
+// Local model: an LLM server on the GPU, behind owner-specific systemd units.
 // systemd holds a socket on 127.0.0.1:18747; the first request loads the
 // engine (~10 GB of VRAM) and it unloads itself after 10 idle minutes. This
 // panel only talks to systemd, never to the endpoint: a probe would count as
@@ -20,7 +20,7 @@ Popover {
     cardWidth: 400
     cardHeight: Math.ceil(column.implicitHeight + 36)
 
-    onOpened: shellState.refreshLocalModel()
+    onOpened: { shellState.refreshLocalModel(); shellState.refreshLocalModelName(); }
 
     readonly property string state: shellState.localModelState
     readonly property bool enabled: shellState.localModelEnabled
@@ -28,11 +28,11 @@ Popover {
     // One word and one short line per state; nothing else on the card.
     readonly property var stateInfo: ({
         "loaded":    { "label": "Loaded",    "tone": Theme.ok,       "detail": "" },
-        "loading":   { "label": "Loading",   "tone": Theme.warn,     "detail": "Qwen4 · reading weights into VRAM" },
-        "unloading": { "label": "Unloading", "tone": Theme.warn,     "detail": "Qwen4 · freeing the GPU" },
-        "standby":   { "label": "Standby",   "tone": Theme.text,     "detail": "Qwen4 · loads on demand" },
-        "failed":    { "label": "Failed",    "tone": Theme.critical, "detail": "Qwen4 · see engine.log" },
-        "off":       { "label": "Off",       "tone": Theme.textDim,  "detail": "Qwen4 · switched off" }
+        "loading":   { "label": "Loading",   "tone": Theme.warn,     "detail": shellState.localModelName + " · reading weights into VRAM" },
+        "unloading": { "label": "Unloading", "tone": Theme.warn,     "detail": shellState.localModelName + " · freeing the GPU" },
+        "standby":   { "label": "Standby",   "tone": Theme.text,     "detail": shellState.localModelName + " · loads on demand" },
+        "failed":    { "label": "Failed",    "tone": Theme.critical, "detail": shellState.localModelName + " · see engine.log" },
+        "off":       { "label": "Off",       "tone": Theme.textDim,  "detail": shellState.localModelName + " · switched off" }
     })
     readonly property var info: stateInfo[state] || stateInfo.off
     readonly property bool loaded: state === "loaded"
@@ -131,7 +131,7 @@ Popover {
                         Layout.fillWidth: true
                         elide: Text.ElideRight
                         text: localModel.loaded && localModel.shellState.gpuAvailable
-                            ? "Qwen4 · " + localModel.gigabytes(localModel.shellState.gpuMemoryUsed) + " GB VRAM"
+                            ? localModel.shellState.localModelName + " · " + localModel.gigabytes(localModel.shellState.gpuMemoryUsed) + " GB VRAM"
                             : localModel.info.detail
                         color: Theme.textDim
                         font.family: Theme.fontSans; font.pixelSize: Theme.fontLabel

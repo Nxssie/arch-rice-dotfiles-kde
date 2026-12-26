@@ -1220,7 +1220,7 @@ Scope {
     Timer { interval: 60000; running: true; repeat: true; onTriggered: root.saveBatteryBaseline() }
 
     // ---- Hardware: which parts this machine has -----------------------------
-    // One tree for both machines: theseus (desktop: RTX 4070, local model, cable)
+    // One tree for both machines: theseus (desktop: GPU, local model, cable)
     // and knossos (ThinkPad T480: batteries, Wi-Fi, backlight). Read once at
     // start; the bar and panels show only what exists here.
     //   hasSystemBattery: a Battery power_supply whose scope is not "Device"
@@ -1241,7 +1241,7 @@ Scope {
             "[ \"$(cat \"$d/scope\" 2>/dev/null)\" = Device ] || bat=1; done; " +
             "wifi=0; for n in /sys/class/net/*; do [ -d \"$n/wireless\" ] && wifi=1; done; " +
             "bl=0; for b in /sys/class/backlight/*; do [ -e \"$b\" ] && bl=1; done; " +
-            // AMD GPU read from amdgpu sysfs (see gpuProcess), not nvidia-smi.
+            // AMD GPU, read from amdgpu sysfs (see gpuProcess).
             "nv=0; for c in /sys/class/drm/card*/device/gpu_busy_percent; do [ -f \"$c\" ] && nv=1; done; " +
             "lm=0; [ -e \"$HOME/.config/systemd/user/tintero-qwen4.socket\" ] && lm=1; " +
             "echo \"$bat $wifi $bl $nv $lm\"; grep -m1 '^model name' /proc/cpuinfo | cut -d: -f2-"]
@@ -1314,7 +1314,8 @@ Scope {
     // Temperatures, in whole °C; -1 until read or when the sensor is missing.
     // hwmon numbers are not stable across boots, so sensors are found by name:
     // k10temp's Tctl for the Ryzen (theseus), coretemp's Package for the
-    // Intel (T480), the NVMe's Composite for the disk.
+    // Intel (T480). The disk is the one holding /, the same the panel shows the
+    // space of, looked up each time: with two NVMe drives any other is wrong.
     property int cpuTemperature: -1
     property int diskTemperature: -1
     Process {
@@ -1322,7 +1323,12 @@ Scope {
         command: ["sh", "-c",
             "for h in /sys/class/hwmon/hwmon*; do case $(cat \"$h/name\" 2>/dev/null) in " +
             "k10temp|coretemp) printf 'cpu %s\\n' \"$(cat \"$h/temp1_input\")\" ;; " +
-            "nvme) printf 'disk %s\\n' \"$(cat \"$h/temp1_input\")\" ;; esac; done"]
+            "esac; done; " +
+            "src=$(findmnt -no SOURCE / | sed 's/\\[.*//'); " +
+            "disk=$(lsblk -nslo NAME,TYPE \"$src\" | awk '$2==\"disk\" {print $1; exit}'); " +
+            // NVMe hangs its hwmon off the controller, SATA (drivetemp) off hwmon/.
+            "for t in /sys/class/block/$disk/device/hwmon*/temp1_input /sys/class/block/$disk/device/hwmon/hwmon*/temp1_input; do " +
+            "[ -f \"$t\" ] && { printf 'disk %s\\n' \"$(cat \"$t\")\"; break; }; done"]
         stdout: StdioCollector {
             onStreamFinished: {
                 for (const line of text.trim().split("\n")) {
@@ -1355,7 +1361,7 @@ Scope {
     }
     Process { id: fanProfileProcess }
 
-    // GPU (was RTX 4070 upstream; now AMD via sysfs). One long-lived nvidia-smi streaming a CSV line every 2.5 s,
+    // GPU, from amdgpu sysfs. One long-lived loop printing a CSV line every 2.5 s,
     // instead of spawning it on every metrics tick.
     property bool gpuAvailable: false
     property int gpuPercent: 0
@@ -1369,7 +1375,7 @@ Scope {
     Process {
         id: gpuProcess
         running: root.hasGpu
-        // AMD (amdgpu sysfs) instead of nvidia-smi: same CSV every 2.5 s,
+        // One CSV line every 2.5 s:
         // util %, VRAM used MiB, VRAM total MiB, edge temp C, power W, name.
         // The name is the marketing one from libdrm's amdgpu.ids, matched by
         // PCI device id and revision (Navi 48 c0 = 9070 XT, c3 = 9070...).
@@ -1460,6 +1466,24 @@ Scope {
     // Local model: an LLM server behind a systemd socket. Polling systemd never touches the socket, so it never
     // wakes the model; probing the HTTP endpoint would.
     readonly property string localModelUrl: "http://127.0.0.1:18747/v1"
+    // Named after the GGUF the engine's config points at, without the quant and
+    // shard suffixes: "Qwen4-35B-A3B-Cyber".
+    property string localModelName: "Local model"
+    Process {
+        id: localModelNameProcess
+        running: root.hasLocalModel
+        command: ["sh", "-c",
+            "u=tintero-qwen4-engine.service; d=$(systemctl --user show $u -p WorkingDirectory --value); " +
+            "c=$(systemctl --user show $u -p ExecStart --value | sed -n 's/.*--config \\([^ ;]*\\).*/\\1/p'); " +
+            "cd \"$d\" && jq -r '.args as $a | $a[($a | index(\"--model\")) + 1]' \"$c\""]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const name = text.trim().split("/").pop().replace(/\.gguf$/i, "").replace(/-\d+-of-\d+$/, "")
+                    .replace(/-(GSQ|RCO|UD|I?Q\d|BF16|F16).*$/i, "");
+                if (name && name !== "null") root.localModelName = name;
+            }
+        }
+    }
     property bool localModelEnabled: false    // socket enabled at login
     property string localModelSocket: "inactive"
     property string localModelEngine: "inactive"  // systemd ActiveState
@@ -1469,6 +1493,7 @@ Scope {
         : localModelEngine === "deactivating" ? "unloading"
         : localModelEngine === "failed" ? "failed"
         : localModelSocket === "active" ? "standby" : "off"
+    function refreshLocalModelName() { localModelNameProcess.running = true; }
     function refreshLocalModel() { if (!localModelProcess.running) localModelProcess.running = true; }
     Process {
         id: localModelProcess
