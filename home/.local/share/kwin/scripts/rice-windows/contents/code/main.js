@@ -44,6 +44,12 @@ function publishScreen() {
     cursorScreen = name;
     callDBus("org.rice.Windows", "/", "org.rice.Windows", "Screen", name);
 }
+// The primary monitor set in System Settings: where the shell shows toasts.
+function publishPrimary() {
+    const first = workspace.screenOrder[0];
+    callDBus("org.rice.Windows", "/", "org.rice.Windows", "Primary", first ? first.name : "");
+}
+workspace.screenOrderChanged.connect(publishPrimary);
 workspace.cursorPosChanged.connect(publishScreen);
 workspace.screensChanged.connect(() => { cursorScreen = ""; publishScreen(); });
 
@@ -53,3 +59,4 @@ workspace.windowRemoved.connect(publish);
 workspace.windowActivated.connect(publish);
 publish();
 publishScreen();
+publishPrimary();

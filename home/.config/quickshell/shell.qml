@@ -9,7 +9,7 @@ import Quickshell.Wayland
 // Orchestration only. The bar is per-screen; transient surfaces (panels,
 // launcher, toasts, OSD) exist once and present on a single screen: panels,
 // launcher and OSD follow the focused monitor, toasts stay on the primary
-// (DP-4 while connected, else focused). IPC and shortcuts have exactly one
+// monitor set in System Settings. IPC and shortcuts have exactly one
 // owner no matter how many displays are attached.
 Scope {
     id: root
@@ -117,24 +117,18 @@ Scope {
         const screens = Quickshell.screens;
         if (screens.length === 0) return null;
         return screens.find(candidate => candidate.name === name)
-            || screens.find(candidate => candidate.name === "DP-2")
+            || screens.find(candidate => candidate.name === DockState.primaryScreen)
             || screens[0];
     }
 
-    // Toasts live on exactly one screen: the designated primary while it is
-    // connected, otherwise wherever focus is. Computed from names (not object
-    // identity) so a disconnected DP-4 degrades to follow-focus instead of
-    // stranding toasts on a dead output.
+    // Toasts live on exactly one screen: the primary one in System Settings
+    // (KWin reports it and any change, so no connector name is written here),
+    // or wherever focus is until KWin has answered.
     readonly property string toastScreenName: {
         const screens = Quickshell.screens;
         if (screens.length === 0) return "";
-        // Matched on the monitor's model, not its connector name. DP connector
-        // numbers are reassigned every time the dock is re-plugged -- DP-4 came
-        // back as DP-6 after one unplug -- which silently stranded toasts on
-        // follow-focus with nothing in the logs to say why.
-        const desk = screens.find(candidate =>
-            candidate.name === "DP-2");
-        if (desk) return desk.name;
+        const primary = screens.find(candidate => candidate.name === DockState.primaryScreen);
+        if (primary) return primary.name;
         const focused = focusedScreen;
         if (focused) return focused.name;
         return screens[0].name;
